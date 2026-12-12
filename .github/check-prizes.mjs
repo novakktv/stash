@@ -1,7 +1,7 @@
 // Asks the public NS&I prize checker about one holder's number and writes the answers to prizes.enc,
 // encrypted with a key derived from that holder's number, so only the holder's own Stash app can read them.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { webcrypto as crypto, createHash } from 'node:crypto';
+import { webcrypto as crypto, createHmac } from 'node:crypto';
 
 const holder = String(process.env.NSI_HOLDER || '').replace(/[\s-]/g, '').toUpperCase();
 if (!/^[A-Z0-9]{4,20}$/.test(holder)) {
@@ -9,6 +9,8 @@ if (!/^[A-Z0-9]{4,20}$/.test(holder)) {
     : '::error::No NSI_HOLDER secret found. Add it under Settings > Secrets and variables > Actions > Repository secrets, named exactly NSI_HOLDER.');
   process.exit(1);
 }
+const prizeKey = String(process.env.STASH_PRIZE_KEY || '').trim();
+if (!/^[A-Za-z0-9_-]{43}$/.test(prizeKey)) { console.log('::error::No valid STASH_PRIZE_KEY secret found. Add it under Settings > Secrets and variables > Actions > Repository secrets.'); process.exit(1); }
 const force = process.env.FORCE === 'true';
 const STATE = 'prizes-state.json';
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
@@ -21,7 +23,7 @@ function workingDay(n) {
   for (;;) { const wd = d.getUTCDay(); const hol = d.getUTCMonth() === 0 && d.getUTCDate() === 1;
     if (wd && wd !== 6 && !hol && ++c === n) return d; d.setUTCDate(d.getUTCDate() + 1); }
 }
-if (!force && state.doneMonth === ym && now.getUTCDate() <= 7) { console.log(`Already checked ${ym}.`); process.exit(0); }
+if (!force && state.doneMonth === ym && now.getUTCDate() <= 7) { console.log('Already checked this month.'); process.exit(0); }
 
 async function ask(period) {
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -39,7 +41,7 @@ async function ask(period) {
       if (!d || !Array.isArray(d.history)) throw new Error('unexpected reply');
       return d;
     } catch (e) {
-      console.log(`${period}: attempt ${attempt} failed (${e.message})`);
+      console.log(`Request ${attempt} failed (${e.message})`);
       if (attempt === 3) return { error: String(e.message || e) };
       await new Promise(r => setTimeout(r, 4000 * attempt));
     }
@@ -52,16 +54,14 @@ if (results.this_month.error && results.last_six_month.error) { console.log('NS&
 if (results.this_month.holder_number === 'is invalid') console.log('NS&I says the holder’s number is invalid. Check the NSI_HOLDER secret.');
 
 const body = JSON.stringify(results);
-const hash = createHash('sha256').update(holder + body).digest('hex');
+const hash = createHmac('sha256', prizeKey).update(holder + body).digest('hex');
 const done = now >= workingDay(3) ? ym : state.doneMonth;
 if (hash === state.hash && done === state.doneMonth) { console.log('No change.'); process.exit(0); }
 
-const salt = new TextEncoder().encode('stash-prizes-v1');
-const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(holder), 'PBKDF2', false, ['deriveKey']);
-const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+const key = await crypto.subtle.importKey('raw', Buffer.from(prizeKey, 'base64url'), 'AES-GCM', false, ['encrypt']);
 const iv = crypto.getRandomValues(new Uint8Array(12));
 const plain = JSON.stringify({ v: 1, checkedAt: now.toISOString(), results });
 const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plain)));
 writeFileSync('prizes.enc', Buffer.concat([Buffer.from(iv), Buffer.from(ct)]));
 writeFileSync(STATE, JSON.stringify({ hash, doneMonth: done, updated: now.toISOString().slice(0, 10) }, null, 2) + '\n');
-console.log(`Saved results (${results.this_month.status || 'error'}).`);
+console.log('Saved results.');

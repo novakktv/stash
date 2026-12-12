@@ -1,6 +1,7 @@
 # Checks the public NS&I prize checker for your holder's number around each monthly draw,
 # and saves the results, encrypted, to prizes.enc for the Stash app to read.
-# Setup: Settings > Secrets and variables > Actions > New repository secret, name NSI_HOLDER.
+# Setup: Settings > Secrets and variables > Actions > repository secrets NSI_HOLDER and STASH_PRIZE_KEY.
+# This repository is public, so its logs are public: the script never prints results.
 name: Check Premium Bonds prizes
 on:
   schedule:
@@ -25,6 +26,7 @@ jobs:
         run: node .github/check-prizes.mjs
         env:
           NSI_HOLDER: ${{ secrets.NSI_HOLDER }}
+          STASH_PRIZE_KEY: ${{ secrets.STASH_PRIZE_KEY }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
       - name: Save results
         run: |
@@ -33,5 +35,5 @@ jobs:
           [ -f prizes.enc ] || { echo "Nothing to save"; exit 0; }
           git add prizes.enc prizes-state.json
           if git diff --cached --quiet; then echo "No change"; exit 0; fi
-          git commit -m "Update prize results"
+          git commit -m "Update"
           git push
