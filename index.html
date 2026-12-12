@@ -6,7 +6,8 @@
 <title>Stash</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#04070d">
+<meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,39 +16,42 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
-:root{color-scheme:dark}
+:root{color-scheme:dark;--bg:#0b1020;--ink:#eef1ff;--soft:#8f97b8;--card:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--acc:#8fa2ff;--btn:rgba(143,162,255,.18);--btnInk:#c3ccff;--bad:#ff7b8a;--field:rgba(0,0,0,.22);
+  --art:radial-gradient(800px 600px at 90% -10%,rgba(99,102,241,.32),transparent 60%),radial-gradient(700px 600px at -20% 40%,rgba(236,72,153,.13),transparent 60%)}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f3f4f6;--ink:#0f172a;--soft:#64748b;--card:#fff;--line:#e5e7eb;--acc:#0f172a;--btn:#0f172a;--btnInk:#fff;--bad:#dc2626;--field:#f8fafc;--art:none}
+  body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#0f172a}}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{background:linear-gradient(rgba(0,229,255,.05) 1px,transparent 1px) 0 0/100% 32px,linear-gradient(90deg,rgba(0,229,255,.05) 1px,transparent 1px) 0 0/32px 100%,#04070d;color:#e6f6ff;font:16px/1.5 ui-monospace,Menlo,monospace;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
-#lock,#pw{width:100%;max-width:420px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:rgba(12,22,36,.85);padding:24px;box-shadow:0 0 40px -10px rgba(0,229,255,.5)}
+body{background:var(--art),var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+#lock,#pw{width:100%;max-width:420px;border:1px solid var(--line);border-radius:22px;background:var(--card);padding:26px 24px;box-shadow:0 14px 40px -18px rgba(0,0,0,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 #lock[hidden],#pw[hidden]{display:none}
-button.alt{background:transparent;border-color:rgba(0,229,255,.3);color:#9fb3c6;font-weight:400;letter-spacing:0}
-h1{font-size:22px;margin:0 0 6px;letter-spacing:.08em;color:#00e5ff;text-shadow:0 0 14px rgba(0,229,255,.6)}
-p{margin:0 0 16px;color:#9fb3c6;font-size:14px}
-input{width:100%;font:inherit;font-size:16px;color:inherit;background:rgba(0,0,0,.4);border:1px solid rgba(0,229,255,.3);border-radius:10px;padding:12px;min-height:46px}
-input:focus{outline:none;border-color:#00e5ff;box-shadow:0 0 0 3px rgba(0,229,255,.2)}
-button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;letter-spacing:.06em;color:#00e5ff;background:rgba(0,229,255,.14);border:1px solid #00e5ff;border-radius:10px;cursor:pointer}
-.err{color:#ff4d7d;font-size:14px;min-height:21px;margin:10px 0 0}
+button.alt{background:transparent;border-color:var(--line);color:var(--soft);font-weight:500}
+h1{font-size:24px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
+p{margin:0 0 16px;color:var(--soft);font-size:14px}
+input{width:100%;font:inherit;font-size:16px;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:46px}
+input:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 20%,transparent)}
+button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;color:var(--btnInk);background:var(--btn);border:1px solid transparent;border-radius:12px;cursor:pointer}
+.err{color:var(--bad);font-size:14px;min-height:21px;margin:10px 0 0}
 #fid{margin:0 0 16px}
-#boot{font-size:13px;color:#00e5ff;letter-spacing:.1em}
+#boot{font-size:14px;color:var(--soft)}
 </style>
 </head>
 <body>
-<div id="boot" role="status">DECRYPTING…</div>
+<div id="boot" role="status">Unlocking…</div>
 <form id="pw" hidden>
-  <h1>STASH // LOCKED</h1>
+  <h1>Stash is locked</h1>
   <p>Locked after 24 hours without use. Enter your password to continue.</p>
-  <button type="button" id="fid" hidden>UNLOCK WITH FACE ID</button>
+  <button type="button" id="fid" hidden>Unlock with Face ID</button>
   <input id="pwIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password" aria-label="Password">
-  <button type="submit">UNLOCK</button>
+  <button type="submit">Unlock</button>
   <p class="err" id="pwErr" role="alert"></p>
   <button type="button" class="alt" id="toLink">Use invite link instead</button>
 </form>
 <form id="lock" hidden>
-  <h1>STASH // LOCKED</h1>
+  <h1>Stash is locked</h1>
   <p>This app is private. Paste your invite link (or its key) to unlock it on this device. On iPhone, the home-screen app asks once, separately from Safari.</p>
   <input id="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#k=…" aria-label="Invite link or key">
-  <button type="submit">UNLOCK</button>
+  <button type="submit">Unlock</button>
   <p class="err" id="err" role="alert"></p>
 </form>
 <script>
