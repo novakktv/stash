@@ -2,6 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
+<script>try{var t=localStorage.getItem('stash.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stash</title>
 <meta name="robots" content="noindex, nofollow">
@@ -18,8 +19,10 @@
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--ink:#eef1ff;--soft:#8f97b8;--card:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--acc:#8fa2ff;--btn:rgba(143,162,255,.18);--btnInk:#c3ccff;--bad:#ff7b8a;--field:rgba(0,0,0,.22);
   --art:radial-gradient(800px 600px at 90% -10%,rgba(99,102,241,.32),transparent 60%),radial-gradient(700px 600px at -20% 40%,rgba(236,72,153,.13),transparent 60%)}
-@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f3f4f6;--ink:#0f172a;--soft:#64748b;--card:#fff;--line:#e5e7eb;--acc:#0f172a;--btn:#0f172a;--btnInk:#fff;--bad:#dc2626;--field:#f8fafc;--art:none}
-  body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#0f172a}}
+:root[data-theme="light"]{color-scheme:light;--bg:#f3f4f6;--ink:#0f172a;--soft:#64748b;--card:#fff;--line:#e5e7eb;--acc:#0f172a;--btn:#0f172a;--btnInk:#fff;--bad:#dc2626;--field:#f8fafc;--art:none}
+:root[data-theme="light"] body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#0f172a}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){color-scheme:light;--bg:#f3f4f6;--ink:#0f172a;--soft:#64748b;--card:#fff;--line:#e5e7eb;--acc:#0f172a;--btn:#0f172a;--btnInk:#fff;--bad:#dc2626;--field:#f8fafc;--art:none}
+  :root:not([data-theme="dark"]) body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#0f172a}}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--art),var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
