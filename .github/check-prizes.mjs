@@ -48,6 +48,27 @@ async function ask(period) {
   }
 }
 
+// Win notifications: STASH_PUSH is a setup code made by the app (Settings > Win Notifications): this phone's
+// push subscription plus a VAPID key pair it generated. The message is end-to-end encrypted to the phone.
+// Nothing about prizes is printed: these logs are public.
+const pushCode = String(process.env.STASH_PUSH || '').trim();
+async function push(msg) {
+  if (!pushCode) return false;
+  try {
+    const c = JSON.parse(Buffer.from(pushCode, 'base64url').toString('utf8'));
+    const webpush = (await import('web-push')).default;
+    webpush.setVapidDetails('https://github.com', c.pub, c.priv);
+    await webpush.sendNotification(c.s, JSON.stringify(msg), { TTL: 3 * 86400, urgency: 'high' });
+    console.log('Notification sent.');
+    return true;
+  } catch (e) { console.log(`Notification not sent (${e.statusCode === 404 || e.statusCode === 410 ? 'the phone unsubscribed: make a new setup code in the app' : e.statusCode ? 'push service said ' + e.statusCode : 'bad STASH_PUSH secret'}).`); return false; }
+}
+if (process.env.TEST_PUSH === 'true') {
+  const sent = await push({ title: 'Stash', body: 'Notifications are working. You’ll hear from Stash when you win on Premium Bonds.', tag: 'test' });
+  if (!pushCode) console.log('::error::No STASH_PUSH secret found. Make a setup code in the app (Settings > Win Notifications) and add it as the secret STASH_PUSH.');
+  process.exit(sent ? 0 : 1);
+}
+
 const results = {};
 for (const p of ['this_month', 'last_six_month', 'unclaimed_prize']) { results[p] = await ask(p); await new Promise(r => setTimeout(r, 1500)); }
 if (results.this_month.error && results.last_six_month.error) { console.log('NS&I could not be reached; will try again at the next scheduled run.'); process.exit(1); }
@@ -58,10 +79,21 @@ const hash = createHmac('sha256', prizeKey).update(holder + body).digest('hex');
 const done = now >= workingDay(3) ? ym : state.doneMonth;
 if (hash === state.hash && done === state.doneMonth) { console.log('No change.'); process.exit(0); }
 
+// a win in this month's draw that hasn't been announced yet: notify (marker is keyed, so the public state file says nothing)
+const wins = (results.this_month.history || []).filter(h => h && !(String(h.prize) === '0' && String(h.bond_number) === '0'))
+  .map(h => Math.round(parseFloat(String(h.prize).replace(/[^0-9.]/g, '')) * 100) / 100).filter(a => a > 0);
+const total = wins.reduce((a, b) => a + b, 0);
+const mark = createHmac('sha256', prizeKey).update(`push:${ym}:${total}`).digest('hex').slice(0, 24);
+let pushed = state.pushed;
+if (total > 0 && pushed !== mark && pushCode) {
+  const money = '£' + total.toLocaleString('en-GB', { minimumFractionDigits: total % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  if (await push({ title: 'You won on Premium Bonds! 🎉', body: `${money} in the ${now.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} draw. It’s been added to your savings in Stash.`, tag: 'win-' + ym })) pushed = mark;
+}
+
 const key = await crypto.subtle.importKey('raw', Buffer.from(prizeKey, 'base64url'), 'AES-GCM', false, ['encrypt']);
 const iv = crypto.getRandomValues(new Uint8Array(12));
 const plain = JSON.stringify({ v: 1, checkedAt: now.toISOString(), results });
 const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plain)));
 writeFileSync('prizes.enc', Buffer.concat([Buffer.from(iv), Buffer.from(ct)]));
-writeFileSync(STATE, JSON.stringify({ hash, doneMonth: done, updated: now.toISOString().slice(0, 10) }, null, 2) + '\n');
+writeFileSync(STATE, JSON.stringify({ hash, doneMonth: done, updated: now.toISOString().slice(0, 10), ...(pushed ? { pushed } : {}) }, null, 2) + '\n');
 console.log('Saved results.');

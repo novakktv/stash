@@ -28,6 +28,7 @@ input{width:100%;font:inherit;font-size:16px;color:inherit;background:rgba(0,0,0
 input:focus{outline:none;border-color:#00e5ff;box-shadow:0 0 0 3px rgba(0,229,255,.2)}
 button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;letter-spacing:.06em;color:#00e5ff;background:rgba(0,229,255,.14);border:1px solid #00e5ff;border-radius:10px;cursor:pointer}
 .err{color:#ff4d7d;font-size:14px;min-height:21px;margin:10px 0 0}
+#fid{margin:0 0 16px}
 #boot{font-size:13px;color:#00e5ff;letter-spacing:.1em}
 </style>
 </head>
@@ -36,6 +37,7 @@ button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;l
 <form id="pw" hidden>
   <h1>STASH // LOCKED</h1>
   <p>Locked after 24 hours without use. Enter your password to continue.</p>
+  <button type="button" id="fid" hidden>UNLOCK WITH FACE ID</button>
   <input id="pwIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password" aria-label="Password">
   <button type="submit">UNLOCK</button>
   <p class="err" id="pwErr" role="alert"></p>
@@ -72,13 +74,34 @@ button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;l
     const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(w.salt), iterations: w.it || 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(w.iv) }, key, b64(w.ct)));
   }
-  const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; setTimeout(() => (id === 'pw' ? $('pwIn') : $('k')).focus(), 50); };
+  // Face ID (set up in the app's Settings): a passkey's PRF secret decrypts the site key kept in stash.fid
+  let fidAbort = null;
+  async function faceId() {
+    fidAbort?.abort(); const ctl = fidAbort = new AbortController();
+    const f = JSON.parse(ls.get('stash.fid'));
+    const a = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: b64(f.id) }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: b64(f.salt) } } } }, signal: ctl.signal });
+    const out = a.getClientExtensionResults().prf?.results?.first;
+    if (!out) throw new Error('no secret');
+    const key = await crypto.subtle.importKey('raw', out, 'AES-GCM', false, ['decrypt']);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(f.iv) }, key, b64(f.ct)));
+  }
+  async function tryFaceId(auto) {
+    let k;
+    try { k = await faceId(); }
+    catch (e) { if (!auto && e?.name !== 'AbortError') $('pwErr').textContent = e?.name === 'NotAllowedError' ? 'Face ID was cancelled. Try again or use your password.' : 'Face ID didn’t work. Use your password.'; return; }
+    $('pwErr').textContent = '';
+    open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
+  }
+  const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; setTimeout(() => (id === 'pw' ? $('pwIn') : $('k'))?.focus(), 50); };
   function showLock(msg) { show('lock'); $('err').textContent = msg || ''; }
 
   const fromLink = pick(location.hash);
   if (fromLink) history.replaceState(null, '', location.pathname + location.search); // keep the key out of the address bar
   const idle = Date.now() - (+ls.get(ACTIVE) || 0) > IDLE;
-  if (!fromLink && ls.get(WRAP) && (idle || !ls.get(SLOT))) { ls.del(SLOT); show('pw'); }
+  if (!fromLink && ls.get(WRAP) && (idle || !ls.get(SLOT))) {
+    ls.del(SLOT); show('pw');
+    if (ls.get('stash.fid') && window.PublicKeyCredential) { $('fid').hidden = false; tryFaceId(true); }
+  }
   else {
     const k = fromLink || ls.get(SLOT);
     if (!k) showLock();
@@ -97,6 +120,7 @@ button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;l
     open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
   });
   $('toLink').onclick = () => showLock();
+  $('fid').onclick = () => tryFaceId(false);
   $('lock').addEventListener('submit', e => {
     e.preventDefault();
     const v = pick($('k').value) || pick('#k=' + $('k').value.trim());

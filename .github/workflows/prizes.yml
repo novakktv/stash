@@ -1,6 +1,7 @@
 # Checks the public NS&I prize checker for your holder's number around each monthly draw,
 # and saves the results, encrypted, to prizes.enc for the Stash app to read.
-# Setup: Settings > Secrets and variables > Actions > repository secrets NSI_HOLDER and STASH_PRIZE_KEY.
+# Setup: Settings > Secrets and variables > Actions > repository secrets NSI_HOLDER and STASH_PRIZE_KEY,
+# plus optionally STASH_PUSH (from the app's Settings > Win Notifications) for a notification when you win.
 # This repository is public, so its logs are public: the script never prints results.
 name: Check Premium Bonds prizes
 on:
@@ -8,6 +9,11 @@ on:
     - cron: '17 6,10,14,18,22 1-7 * *'  # first week of every month, five times a day (UTC)
     - cron: '41 9 15 * *'               # mid-month safety check
   workflow_dispatch:                     # "Run workflow" button for a manual check
+    inputs:
+      test_push:
+        description: 'Only send a test notification to your phone'
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -22,11 +28,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install push library
+        run: npm install --no-save --no-package-lock --silent web-push@3.6.7
       - name: Check NS&I
         run: node .github/check-prizes.mjs
         env:
           NSI_HOLDER: ${{ secrets.NSI_HOLDER }}
           STASH_PRIZE_KEY: ${{ secrets.STASH_PRIZE_KEY }}
+          STASH_PUSH: ${{ secrets.STASH_PUSH }}
+          TEST_PUSH: ${{ github.event_name == 'workflow_dispatch' && inputs.test_push }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
       - name: Save results
         run: |
