@@ -1,5 +1,5 @@
 // Offline support for Stash. Caches the lock screen and the encrypted app; nothing readable.
-const CACHE = 'stash-467fc1294e';
+const CACHE = 'stash-fee39bb107';
 const SHELL = ['./', 'index.html', 'app.enc', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
