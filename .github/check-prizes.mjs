@@ -1,5 +1,5 @@
 // Asks the public NS&I prize checker about one holder's number and writes the answers to prizes.enc,
-// encrypted with a key derived from that holder's number, so only the holder's own Stash app can read them.
+// encrypted with the random STASH_PRIZE_KEY secret, which only the (encrypted) Stash app also holds.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { webcrypto as crypto, createHmac } from 'node:crypto';
 
