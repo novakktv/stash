@@ -4,7 +4,11 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { webcrypto as crypto, createHash } from 'node:crypto';
 
 const holder = String(process.env.NSI_HOLDER || '').replace(/[\s-]/g, '').toUpperCase();
-if (!/^[A-Z0-9]{4,20}$/.test(holder)) { console.log('NSI_HOLDER secret is missing or not a holder’s number; nothing to do.'); process.exit(0); }
+if (!/^[A-Z0-9]{4,20}$/.test(holder)) {
+  console.log(holder ? '::error::The NSI_HOLDER secret is not a valid holder number (4-20 letters or digits).'
+    : '::error::No NSI_HOLDER secret found. Add it under Settings > Secrets and variables > Actions > Repository secrets, named exactly NSI_HOLDER.');
+  process.exit(1);
+}
 const force = process.env.FORCE === 'true';
 const STATE = 'prizes-state.json';
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
