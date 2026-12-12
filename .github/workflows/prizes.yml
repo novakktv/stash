@@ -1,0 +1,36 @@
+# Checks the public NS&I prize checker for your holder's number around each monthly draw,
+# and saves the results, encrypted, to prizes.enc for the Stash app to read.
+# Setup: Settings > Secrets and variables > Actions > New repository secret, name NSI_HOLDER.
+name: Check Premium Bonds prizes
+on:
+  schedule:
+    - cron: '17 6,10,14,18,22 1-7 * *'  # first week of every month, five times a day (UTC)
+    - cron: '41 9 15 * *'               # mid-month safety check
+  workflow_dispatch:                     # "Run workflow" button for a manual check
+permissions:
+  contents: write
+concurrency:
+  group: prizes
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check NS&I
+        run: node .github/check-prizes.mjs
+        env:
+          NSI_HOLDER: ${{ secrets.NSI_HOLDER }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: Save results
+        run: |
+          git config user.name "stash-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prizes.enc prizes-state.json
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -m "Update prize results"
+          git push

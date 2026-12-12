@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stash</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#04070d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stash">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:linear-gradient(rgba(0,229,255,.05) 1px,transparent 1px) 0 0/100% 32px,linear-gradient(90deg,rgba(0,229,255,.05) 1px,transparent 1px) 0 0/32px 100%,#04070d;color:#e6f6ff;font:16px/1.5 ui-monospace,Menlo,monospace;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+#lock{width:100%;max-width:420px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:rgba(12,22,36,.85);padding:24px;box-shadow:0 0 40px -10px rgba(0,229,255,.5)}
+#lock[hidden]{display:none}
+h1{font-size:22px;margin:0 0 6px;letter-spacing:.08em;color:#00e5ff;text-shadow:0 0 14px rgba(0,229,255,.6)}
+p{margin:0 0 16px;color:#9fb3c6;font-size:14px}
+input{width:100%;font:inherit;font-size:16px;color:inherit;background:rgba(0,0,0,.4);border:1px solid rgba(0,229,255,.3);border-radius:10px;padding:12px;min-height:46px}
+input:focus{outline:none;border-color:#00e5ff;box-shadow:0 0 0 3px rgba(0,229,255,.2)}
+button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;letter-spacing:.06em;color:#00e5ff;background:rgba(0,229,255,.14);border:1px solid #00e5ff;border-radius:10px;cursor:pointer}
+.err{color:#ff4d7d;font-size:14px;min-height:21px;margin:10px 0 0}
+#boot{font-size:13px;color:#00e5ff;letter-spacing:.1em}
+</style>
+</head>
+<body>
+<div id="boot" role="status">DECRYPTING…</div>
+<form id="lock" hidden>
+  <h1>STASH // LOCKED</h1>
+  <p>This app is private. Paste your invite link (or its key) to unlock it on this device. On iPhone, the home-screen app asks once, separately from Safari.</p>
+  <input id="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#k=…" aria-label="Invite link or key">
+  <button type="submit">UNLOCK</button>
+  <p class="err" id="err" role="alert"></p>
+</form>
+<script>
+{
+  const SLOT = 'stash.key';
+  const $ = id => document.getElementById(id);
+  const b64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+  const pick = s => { s = String(s || '').trim(); const m = /[#&]k=([A-Za-z0-9_-]{43})/.exec(s); if (m) return m[1]; return /^[A-Za-z0-9_-]{43}$/.test(s) ? s : null; };
+  const store = k => { try { localStorage.setItem(SLOT, k); } catch {} };
+  const stored = () => { try { return localStorage.getItem(SLOT); } catch { return null; } };
+
+  async function open(k) {
+    const buf = new Uint8Array(await (await fetch('app.enc', { cache: 'no-cache' })).arrayBuffer());
+    const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
+    const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
+    store(k);
+    document.open(); document.write(html); document.close();
+  }
+  function showLock(msg) { $('boot').hidden = true; $('lock').hidden = false; $('err').textContent = msg || ''; }
+
+  const fromLink = pick(location.hash);
+  if (fromLink) history.replaceState(null, '', location.pathname + location.search); // keep the key out of the address bar
+  const k = fromLink || stored();
+  if (!k) showLock();
+  else open(k).catch(() => { if (!fromLink) try { localStorage.removeItem(SLOT); } catch {} showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.'); });
+
+  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); open(v).catch(() => showLock('That invite link doesn\u2019t work.')); } });
+  $('lock').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = pick($('k').value) || pick('#k=' + $('k').value.trim());
+    if (!v) { $('err').textContent = 'That doesn’t look like an invite link.'; return; }
+    $('err').textContent = '';
+    open(v).catch(() => { $('err').textContent = 'Wrong key, or you’re offline.'; });
+  });
+}
+</script>
+</body>
+</html>
