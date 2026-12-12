@@ -30,6 +30,7 @@ jobs:
         run: |
           git config user.name "stash-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f prizes.enc ] || { echo "Nothing to save"; exit 0; }
           git add prizes.enc prizes-state.json
           if git diff --cached --quiet; then echo "No change"; exit 0; fi
           git commit -m "Update prize results"
