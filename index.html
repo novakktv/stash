@@ -19,8 +19,9 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:linear-gradient(rgba(0,229,255,.05) 1px,transparent 1px) 0 0/100% 32px,linear-gradient(90deg,rgba(0,229,255,.05) 1px,transparent 1px) 0 0/32px 100%,#04070d;color:#e6f6ff;font:16px/1.5 ui-monospace,Menlo,monospace;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
-#lock{width:100%;max-width:420px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:rgba(12,22,36,.85);padding:24px;box-shadow:0 0 40px -10px rgba(0,229,255,.5)}
-#lock[hidden]{display:none}
+#lock,#pw{width:100%;max-width:420px;border:1px solid rgba(0,229,255,.38);border-radius:16px;background:rgba(12,22,36,.85);padding:24px;box-shadow:0 0 40px -10px rgba(0,229,255,.5)}
+#lock[hidden],#pw[hidden]{display:none}
+button.alt{background:transparent;border-color:rgba(0,229,255,.3);color:#9fb3c6;font-weight:400;letter-spacing:0}
 h1{font-size:22px;margin:0 0 6px;letter-spacing:.08em;color:#00e5ff;text-shadow:0 0 14px rgba(0,229,255,.6)}
 p{margin:0 0 16px;color:#9fb3c6;font-size:14px}
 input{width:100%;font:inherit;font-size:16px;color:inherit;background:rgba(0,0,0,.4);border:1px solid rgba(0,229,255,.3);border-radius:10px;padding:12px;min-height:46px}
@@ -32,6 +33,14 @@ button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;l
 </head>
 <body>
 <div id="boot" role="status">DECRYPTING…</div>
+<form id="pw" hidden>
+  <h1>STASH // LOCKED</h1>
+  <p>Locked after 24 hours without use. Enter your password to continue.</p>
+  <input id="pwIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password" aria-label="Password">
+  <button type="submit">UNLOCK</button>
+  <p class="err" id="pwErr" role="alert"></p>
+  <button type="button" class="alt" id="toLink">Use invite link instead</button>
+</form>
 <form id="lock" hidden>
   <h1>STASH // LOCKED</h1>
   <p>This app is private. Paste your invite link (or its key) to unlock it on this device. On iPhone, the home-screen app asks once, separately from Safari.</p>
@@ -41,29 +50,53 @@ button{margin-top:12px;width:100%;min-height:46px;font:inherit;font-weight:600;l
 </form>
 <script>
 {
-  const SLOT = 'stash.key';
+  // stash.key    the site key while the app is in use
+  // stash.wrap   the same key encrypted with the user's password (set up by the app), for unlocking after inactivity
+  // stash.active last time the app was used; after 24 hours stash.key is removed and the password is needed
+  const SLOT = 'stash.key', WRAP = 'stash.wrap', ACTIVE = 'stash.active', IDLE = 24 * 3600e3;
   const $ = id => document.getElementById(id);
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
   const b64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
   const pick = s => { s = String(s || '').trim(); const m = /[#&]k=([A-Za-z0-9_-]{43})/.exec(s); if (m) return m[1]; return /^[A-Za-z0-9_-]{43}$/.test(s) ? s : null; };
-  const store = k => { try { localStorage.setItem(SLOT, k); } catch {} };
-  const stored = () => { try { return localStorage.getItem(SLOT); } catch { return null; } };
 
   async function open(k) {
     const buf = new Uint8Array(await (await fetch('app.enc', { cache: 'no-cache' })).arrayBuffer());
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
     const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
-    store(k);
+    ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now()));
     document.open(); document.write(html); document.close();
   }
-  function showLock(msg) { $('boot').hidden = true; $('lock').hidden = false; $('err').textContent = msg || ''; }
+  async function unwrap(pw) {
+    const w = JSON.parse(ls.get(WRAP));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(w.salt), iterations: w.it || 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(w.iv) }, key, b64(w.ct)));
+  }
+  const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; setTimeout(() => (id === 'pw' ? $('pwIn') : $('k')).focus(), 50); };
+  function showLock(msg) { show('lock'); $('err').textContent = msg || ''; }
 
   const fromLink = pick(location.hash);
   if (fromLink) history.replaceState(null, '', location.pathname + location.search); // keep the key out of the address bar
-  const k = fromLink || stored();
-  if (!k) showLock();
-  else open(k).catch(() => { if (!fromLink) try { localStorage.removeItem(SLOT); } catch {} showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.'); });
+  const idle = Date.now() - (+ls.get(ACTIVE) || 0) > IDLE;
+  if (!fromLink && ls.get(WRAP) && (idle || !ls.get(SLOT))) { ls.del(SLOT); show('pw'); }
+  else {
+    const k = fromLink || ls.get(SLOT);
+    if (!k) showLock();
+    else open(k).catch(() => { if (!fromLink) ls.del(SLOT); showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.'); });
+  }
 
-  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); open(v).catch(() => showLock('That invite link doesn\u2019t work.')); } });
+  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); open(v).catch(() => showLock('That invite link doesn’t work.')); } });
+  let tries = 0;
+  $('pw').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = $('pwIn').value; if (!pw) return;
+    $('pwErr').textContent = 'Checking…';
+    let k; try { k = await unwrap(pw); } catch { k = null; }
+    if (!k) { tries++; $('pwIn').value = ''; $('pwErr').textContent = tries >= 5 ? 'Wrong password. You can also unlock with your invite link.' : 'Wrong password.'; return; }
+    $('pwErr').textContent = '';
+    open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
+  });
+  $('toLink').onclick = () => showLock();
   $('lock').addEventListener('submit', e => {
     e.preventDefault();
     const v = pick($('k').value) || pick('#k=' + $('k').value.trim());
