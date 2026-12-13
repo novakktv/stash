@@ -68,6 +68,19 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   const b64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
   const pick = s => { s = String(s || '').trim(); const m = /[#&]k=([A-Za-z0-9_-]{43})/.exec(s); if (m) return m[1]; return /^[A-Za-z0-9_-]{43}$/.test(s) ? s : null; };
 
+  // Share a View: #v=<view key>&d=<shared copy>. Opens view.enc for this tab only; nothing is stored on this device
+  // except the link in sessionStorage (gone when the tab closes), and the owner's own keys are never touched.
+  const VSS = 'stash.view', VKS = 'stash.viewk';
+  const ss = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }, del: k => { try { sessionStorage.removeItem(k); } catch {} } };
+  async function openView(k) {
+    const buf = new Uint8Array(await (await fetch('view.enc', { cache: 'no-cache' })).arrayBuffer());
+    const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
+    const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
+    document.open(); document.write(html); document.close();
+  }
+  const viewLink = /[#&]v=([A-Za-z0-9_-]{43})&d=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if (viewLink) { ss.set(VKS, viewLink[1]); ss.set(VSS, viewLink[2]); history.replaceState(null, '', location.pathname + location.search); }
+  const viewing = ss.get(VKS) && ss.get(VSS);
   async function open(k) {
     const buf = new Uint8Array(await (await fetch('app.enc', { cache: 'no-cache' })).arrayBuffer());
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
@@ -102,10 +115,12 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; setTimeout(() => (id === 'pw' ? $('pwIn') : $('k'))?.focus(), 50); };
   function showLock(msg) { show('lock'); $('err').textContent = msg || ''; }
 
-  const fromLink = pick(location.hash);
+  if (viewing) openView(ss.get(VKS)).catch(() => { ss.del(VKS); ss.del(VSS); showLock('This view link doesn’t work any more. Ask for a new one.'); });
+  const fromLink = viewing ? null : pick(location.hash);
   if (fromLink) history.replaceState(null, '', location.pathname + location.search); // keep the key out of the address bar
   const idle = Date.now() - (+ls.get(ACTIVE) || 0) > IDLE;
-  if (!fromLink && ls.get(WRAP) && (idle || !ls.get(SLOT))) {
+  if (viewing) { /* opening the view above */ }
+  else if (!fromLink && ls.get(WRAP) && (idle || !ls.get(SLOT))) {
     ls.del(SLOT); show('pw');
     if (ls.get('stash.fid') && window.PublicKeyCredential) { $('fid').hidden = false; tryFaceId(true); }
   }
