@@ -49,11 +49,11 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   <input id="pwIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password" aria-label="Password">
   <button type="submit">Unlock</button>
   <p class="err" id="pwErr" role="alert"></p>
-  <button type="button" class="alt" id="toLink">Use invite link instead</button>
+  <button type="button" class="alt" id="toLink">Forgot password? Reset with invite link</button>
 </form>
 <form id="setpw" hidden>
-  <h1>Choose a password</h1>
-  <p>Stash asks for it after 24 hours without use. It stays on this device only; you can change it later in Settings.</p>
+  <h1 id="npH">Choose a password</h1>
+  <p id="npP">Stash asks for it after 24 hours without use. It stays on this device only; you can change it later in Settings.</p>
   <input id="np1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="New password" aria-label="New password">
   <input id="np2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="Type it again" aria-label="Type the password again">
   <button type="submit">Set Password and Open</button>
@@ -61,10 +61,11 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
 </form>
 <form id="lock" hidden>
   <h1>Stash is locked</h1>
-  <p>This app is private. Paste your invite link (or its key) to unlock it on this device. On iPhone, the home-screen app asks once, separately from Safari.</p>
+  <p id="lockP">This app is private. Paste your invite link (or its key) to unlock it on this device. On iPhone, the home-screen app asks once, separately from Safari.</p>
   <input id="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#k=…" aria-label="Invite link or key">
   <button type="submit">Unlock</button>
   <p class="err" id="err" role="alert"></p>
+  <button type="button" class="alt" id="toPw" hidden>Back to password</button>
 </form>
 <script>
 {
@@ -90,16 +91,26 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   const viewLink = /[#&]v=([A-Za-z0-9_-]{43})&d=([A-Za-z0-9_-]+)/.exec(location.hash);
   if (viewLink) { ss.set(VKS, viewLink[1]); ss.set(VSS, viewLink[2]); history.replaceState(null, '', location.pathname + location.search); }
   const viewing = ss.get(VKS) && ss.get(VSS);
-  async function open(k) {
+  // open(k, reset): reset = the invite link was used to get past the password (forgotten password). Once the link has
+  // proved itself by decrypting the app, a new password is chosen and replaces stash.wrap. stash.v1 is never touched,
+  // and stash.fid stays: Face ID wraps the site key itself, not the password, so it keeps working.
+  async function open(k, reset) {
     const buf = new Uint8Array(await (await fetch('app.enc', { cache: 'no-cache' })).arrayBuffer());
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
     const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
-    ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now()));
+    reset = !!(reset && ls.get(WRAP));
+    // a reset saves the key only once the new password is set, so closing the app half way keeps it locked
+    if (!reset) { ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now())); }
     // a separate copy (build/instance.js) starts with a password its owner chooses, not the built-in default
-    if (window.STASH_INSTANCE && !ls.get(WRAP)) { await choosePw(k); }
+    if (reset || (window.STASH_INSTANCE && !ls.get(WRAP))) { await choosePw(k, reset); }
+    if (reset) { ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now())); }
     document.open(); document.write(html); document.close();
   }
-  function choosePw(k) {
+  function choosePw(k, reset) {
+    if (reset) {
+      $('npH').textContent = 'Choose a new password';
+      $('npP').textContent = 'Your invite link worked. Pick a new password for this device: the old one stops working, and your Stash stays exactly as it was.';
+    }
     show('setpw');
     return new Promise(done => {
       $('setpw').onsubmit = async e => {
@@ -143,12 +154,21 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
   }
   const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; $('setpw').hidden = id !== 'setpw'; setTimeout(() => (id === 'pw' ? $('pwIn') : id === 'setpw' ? $('np1') : $('k'))?.focus(), 50); };
-  function showLock(msg) { show('lock'); $('err').textContent = msg || ''; }
+  let forgot = false; // the invite-link form was opened from the password screen: a link unlocks and sets a new password
+  function showLock(msg, fromPw) {
+    forgot = !!(fromPw && ls.get(WRAP));
+    if (forgot) $('lockP').textContent = 'Paste your invite link (or its key). Once it’s checked you can choose a new password; your Stash on this device stays as it is.';
+    $('toPw').hidden = !forgot;
+    show('lock'); $('err').textContent = msg || '';
+  }
 
   if (viewing) openView(ss.get(VKS)).catch(() => { ss.del(VKS); ss.del(VSS); showLock('This view link doesn’t work any more. Ask for a new one.'); });
   const fromLink = viewing ? null : pick(location.hash);
   if (fromLink) history.replaceState(null, '', location.pathname + location.search); // keep the key out of the address bar
   const idle = Date.now() - (+ls.get(ACTIVE) || 0) > IDLE;
+  // locked = the password would be asked: an invite link used now is a forgotten-password reset
+  const lockedNow = () => !!ls.get(WRAP) && (Date.now() - (+ls.get(ACTIVE) || 0) > IDLE || !ls.get(SLOT));
+  const wasLocked = !viewing && lockedNow();
   if (viewing) { /* opening the view above */ }
   else if (!fromLink && ls.get(WRAP) && (idle || !ls.get(SLOT))) {
     ls.del(SLOT); show('pw');
@@ -157,28 +177,30 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   else {
     const k = fromLink || ls.get(SLOT);
     if (!k) showLock();
-    else open(k).catch(() => { if (!fromLink) ls.del(SLOT); showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.'); });
+    else open(k, !!fromLink && wasLocked).catch(() => { if (!fromLink) ls.del(SLOT); showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.'); });
   }
 
-  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); open(v).catch(() => showLock('That invite link doesn’t work.')); } });
+  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); const r = lockedNow(); open(v, r).catch(() => showLock('That invite link doesn’t work.', r)); } });
   let tries = 0;
   $('pw').addEventListener('submit', async e => {
     e.preventDefault();
     const pw = $('pwIn').value; if (!pw) return;
     $('pwErr').textContent = 'Checking…';
     let k; try { k = await unwrap(pw); } catch { k = null; }
-    if (!k) { tries++; $('pwIn').value = ''; $('pwErr').textContent = tries >= 5 ? 'Wrong password. You can also unlock with your invite link.' : 'Wrong password.'; return; }
+    if (!k) { tries++; $('pwIn').value = ''; $('pwErr').textContent = tries >= 5 ? 'Wrong password. Forgot it? Use your invite link below to set a new one.' : 'Wrong password.'; return; }
     $('pwErr').textContent = '';
     open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
   });
-  $('toLink').onclick = () => showLock();
+  $('toLink').onclick = () => { fidAbort?.abort(); showLock('', true); };
+  $('toPw').onclick = () => show('pw');
   $('fid').onclick = () => tryFaceId(false);
   $('lock').addEventListener('submit', e => {
     e.preventDefault();
     const v = pick($('k').value) || pick('#k=' + $('k').value.trim());
     if (!v) { $('err').textContent = 'That doesn’t look like an invite link.'; return; }
     $('err').textContent = '';
-    open(v).catch(() => { $('err').textContent = 'Wrong key, or you’re offline.'; });
+    // pasted while a password is set (forgotten, or the saved key stopped working): choose a new password
+    open(v, true).catch(() => { $('err').textContent = 'Wrong key, or you’re offline.'; });
   });
 }
 </script>
