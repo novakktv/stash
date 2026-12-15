@@ -26,8 +26,9 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--art),var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
-#lock,#pw{width:100%;max-width:420px;border:1px solid var(--line);border-radius:22px;background:var(--card);padding:26px 24px;box-shadow:0 14px 40px -18px rgba(0,0,0,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
-#lock[hidden],#pw[hidden]{display:none}
+#lock,#pw,#setpw{width:100%;max-width:420px;border:1px solid var(--line);border-radius:22px;background:var(--card);padding:26px 24px;box-shadow:0 14px 40px -18px rgba(0,0,0,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#lock[hidden],#pw[hidden],#setpw[hidden]{display:none}
+#setpw input+input{margin-top:10px}
 button.alt{background:transparent;border-color:var(--line);color:var(--soft);font-weight:500}
 h1{font-size:24px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
 p{margin:0 0 16px;color:var(--soft);font-size:14px}
@@ -49,6 +50,14 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   <button type="submit">Unlock</button>
   <p class="err" id="pwErr" role="alert"></p>
   <button type="button" class="alt" id="toLink">Use invite link instead</button>
+</form>
+<form id="setpw" hidden>
+  <h1>Choose a password</h1>
+  <p>Stash asks for it after 24 hours without use. It stays on this device only; you can change it later in Settings.</p>
+  <input id="np1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="New password" aria-label="New password">
+  <input id="np2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="Type it again" aria-label="Type the password again">
+  <button type="submit">Set Password and Open</button>
+  <p class="err" id="npErr" role="alert"></p>
 </form>
 <form id="lock" hidden>
   <h1>Stash is locked</h1>
@@ -86,7 +95,28 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
     const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
     ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now()));
+    // a separate copy (build/instance.js) starts with a password its owner chooses, not the built-in default
+    if (window.STASH_INSTANCE && !ls.get(WRAP)) { await choosePw(k); }
     document.open(); document.write(html); document.close();
+  }
+  function choosePw(k) {
+    show('setpw');
+    return new Promise(done => {
+      $('setpw').onsubmit = async e => {
+        e.preventDefault();
+        const a = $('np1').value, b = $('np2').value;
+        if (a.length < 4) { $('npErr').textContent = 'Use at least 4 characters.'; return; }
+        if (a !== b) { $('npErr').textContent = 'The two passwords don’t match.'; return; }
+        $('npErr').textContent = 'Saving…';
+        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+        const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(a), 'PBKDF2', false, ['deriveKey']);
+        const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(k)));
+        const u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        ls.set(WRAP, JSON.stringify({ salt: u(salt), iv: u(iv), ct: u(ct), it: 310000 }));
+        done();
+      };
+    });
   }
   async function unwrap(pw) {
     const w = JSON.parse(ls.get(WRAP));
@@ -112,7 +142,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     $('pwErr').textContent = '';
     open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
   }
-  const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; setTimeout(() => (id === 'pw' ? $('pwIn') : $('k'))?.focus(), 50); };
+  const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; $('setpw').hidden = id !== 'setpw'; setTimeout(() => (id === 'pw' ? $('pwIn') : id === 'setpw' ? $('np1') : $('k'))?.focus(), 50); };
   function showLock(msg) { show('lock'); $('err').textContent = msg || ''; }
 
   if (viewing) openView(ss.get(VKS)).catch(() => { ss.del(VKS); ss.del(VSS); showLock('This view link doesn’t work any more. Ask for a new one.'); });
