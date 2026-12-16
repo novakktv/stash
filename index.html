@@ -7,6 +7,9 @@
 <title>Stash</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
+<!-- Where Stash may connect: every host the app uses (tests/csp.js checks this list against js/*.js). A relay
+     for NS&I must be on *.workers.dev or glasses-apps. Kept for the app too: document.write keeps this policy. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://glasses-apps.vercel.app https://api.github.com https://raw.githubusercontent.com https://novakktv.github.io https://api.coingecko.com https://api.frankfurter.dev https://open.er-api.com https://mempool.space https://blockstream.info https://api.blockcypher.com https://*.publicnode.com https://eth.drpc.org https://mainnet.era.zksync.io https://rpc-gel.inkonchain.com https://rpc.mainnet.chain.robinhood.com https://rpc.mainnet.arc.io https://rpc.hyperliquid.xyz https://rpc.elysium.kinetiq.xyz https://lite-api.jup.ag https://api.jup.ag https://api.dexscreener.com https://api.geckoterminal.com https://api.kraken.com https://api.exchange.coinbase.com https://*.workers.dev https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'">
 <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -83,10 +86,29 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   const VSS = 'stash.view', VKS = 'stash.viewk';
   const ss = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }, del: k => { try { sessionStorage.removeItem(k); } catch {} } };
   async function openView(k) {
-    const buf = new Uint8Array(await (await fetch('view.enc', { cache: 'no-cache' })).arrayBuffer());
+    const buf = await getEnc('view.enc');
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
     const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
     document.open(); document.write(html); document.close();
+  }
+ // The encrypted app: fetched fresh (the service worker answers from its cache when offline). A failed download
+  // (offline, a server error) is never mistaken for a wrong key: only a real decryption failure (OperationError)
+  // means the key no longer works, and only then is a saved key dropped.
+  async function getEnc(name) {
+    let r;
+    try { r = await fetch(name, { cache: 'no-cache' }); } catch { throw Object.assign(new Error('offline'), { name: 'NetError' }); }
+    if (!r.ok) throw Object.assign(new Error('http ' + r.status), { name: 'NetError' });
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  const badKey = e => e?.name === 'OperationError' || e?.name === 'DataError';
+  const OFF = 'You’re offline. Stash will open when you’re back online.';
+  // offline (or the site is down) with a saved key: say so, keep the key and open by itself once back online
+  function waitOnline(k) {
+    $('boot').hidden = false; $('boot').textContent = OFF;
+    for (const id of ['pw', 'lock', 'setpw']) $(id).hidden = true;
+    let busy = false;
+    const again = () => { if (busy) return; busy = true; open(k).catch(e => { busy = false; if (badKey(e)) { ls.del(SLOT); showLock('Your saved key no longer works. Paste a current invite link.'); } }); };
+    addEventListener('online', again); setInterval(() => { if (!document.hidden) again(); }, 15000);
   }
   const viewLink = /[#&]v=([A-Za-z0-9_-]{43})&d=([A-Za-z0-9_-]+)/.exec(location.hash);
   if (viewLink) { ss.set(VKS, viewLink[1]); ss.set(VSS, viewLink[2]); history.replaceState(null, '', location.pathname + location.search); }
@@ -95,7 +117,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   // proved itself by decrypting the app, a new password is chosen and replaces stash.wrap. stash.v1 is never touched,
   // and stash.fid stays: Face ID wraps the site key itself, not the password, so it keeps working.
   async function open(k, reset) {
-    const buf = new Uint8Array(await (await fetch('app.enc', { cache: 'no-cache' })).arrayBuffer());
+    const buf = await getEnc('app.enc');
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
     const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
     reset = !!(reset && ls.get(WRAP));
@@ -151,7 +173,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     try { k = await faceId(); }
     catch (e) { if (!auto && e?.name !== 'AbortError') $('pwErr').textContent = e?.name === 'NotAllowedError' ? 'Face ID was cancelled. Try again or use your password.' : 'Face ID didn’t work. Use your password.'; return; }
     $('pwErr').textContent = '';
-    open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
+    open(k).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
   }
   const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; $('setpw').hidden = id !== 'setpw'; setTimeout(() => (id === 'pw' ? $('pwIn') : id === 'setpw' ? $('np1') : $('k'))?.focus(), 50); };
   let forgot = false; // the invite-link form was opened from the password screen: a link unlocks and sets a new password
@@ -162,7 +184,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     show('lock'); $('err').textContent = msg || '';
   }
 
-  if (viewing) openView(ss.get(VKS)).catch(() => { ss.del(VKS); ss.del(VSS); showLock('This view link doesn’t work any more. Ask for a new one.'); });
+  if (viewing) openView(ss.get(VKS)).catch(e => { if (!badKey(e)) { $('boot').textContent = 'You’re offline. Open the view link again when you’re back online.'; return; } ss.del(VKS); ss.del(VSS); showLock('This view link doesn’t work any more. Ask for a new one.'); });
   const fromLink = viewing ? null : pick(location.hash);
   if (fromLink) history.replaceState(null, '', location.pathname + location.search); // keep the key out of the address bar
   const idle = Date.now() - (+ls.get(ACTIVE) || 0) > IDLE;
@@ -177,7 +199,11 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   else {
     const k = fromLink || ls.get(SLOT);
     if (!k) showLock();
-    else open(k, !!fromLink && wasLocked).catch(() => { if (!fromLink) ls.del(SLOT); showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.'); });
+    else open(k, !!fromLink && wasLocked).catch(e => {
+      if (!badKey(e)) { if (fromLink) showLock('You’re offline. Open the invite link again when you’re back online.'); else waitOnline(k); return; }
+      if (!fromLink) ls.del(SLOT);
+      showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.');
+    });
   }
 
   addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); const r = lockedNow(); open(v, r).catch(() => showLock('That invite link doesn’t work.', r)); } });
@@ -189,7 +215,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     let k; try { k = await unwrap(pw); } catch { k = null; }
     if (!k) { tries++; $('pwIn').value = ''; $('pwErr').textContent = tries >= 5 ? 'Wrong password. Forgot it? Use your invite link below to set a new one.' : 'Wrong password.'; return; }
     $('pwErr').textContent = '';
-    open(k).catch(() => { $('pwErr').textContent = 'Couldn’t open the app. Are you offline?'; });
+    open(k).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
   });
   $('toLink').onclick = () => { fidAbort?.abort(); showLock('', true); };
   $('toPw').onclick = () => show('pw');
@@ -200,7 +226,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     if (!v) { $('err').textContent = 'That doesn’t look like an invite link.'; return; }
     $('err').textContent = '';
     // pasted while a password is set (forgotten, or the saved key stopped working): choose a new password
-    open(v, true).catch(() => { $('err').textContent = 'Wrong key, or you’re offline.'; });
+    open(v, true).catch(e => { $('err').textContent = badKey(e) ? 'Wrong key: that doesn’t open Stash.' : 'You’re offline. Try again when you’re back online.'; });
   });
 }
 </script>

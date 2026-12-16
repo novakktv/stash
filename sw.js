@@ -1,9 +1,10 @@
 // Offline support for Stash. Caches the lock screen and the encrypted app; nothing readable.
-const CACHE = 'stash-e42e7d22bd';
+const CACHE = 'stash-c6356d4e14';
 const SHELL = ['./', 'index.html', 'app.enc', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  // only Stash's own old caches: other apps may share this origin
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('stash-') && k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 // Win notifications sent by the GitHub prize check (end-to-end encrypted Web Push)
@@ -22,6 +23,16 @@ self.addEventListener('notificationclick', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; })
-    .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+  e.respondWith(race(e.request));
 });
+function race(req) {
+  const cached = () => caches.match(req, { ignoreSearch: true, cacheName: CACHE }).then(r => r || caches.match('index.html', { cacheName: CACHE }));
+  const net = fetch(req).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)).catch(() => {}); } return r; });
+  return new Promise(resolve => {
+    let done = false;
+    const give = r => { if (!done && r) { done = true; resolve(r); } };
+    const t = setTimeout(() => cached().then(give), 3000);
+    net.then(r => { if (r.ok) { clearTimeout(t); give(r); } else cached().then(c => { clearTimeout(t); give(c || r); }); })
+      .catch(() => cached().then(c => { clearTimeout(t); give(c || Response.error()); }));
+  });
+}

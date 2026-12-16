@@ -1,15 +1,20 @@
-# Checks the public NS&I prize checker for your holder's number around each monthly draw,
-# and saves the results, encrypted, to prizes.enc for the Stash app to read.
-# Setup: Settings > Secrets and variables > Actions > repository secrets NSI_HOLDER and STASH_PRIZE_KEY,
-# plus optionally STASH_PUSH (from the app's Settings > Win Notifications) for a notification when you win.
-# A second job does the same for the friend's copy with NSI_HOLDER_FRIEND, STASH_PRIZE_KEY_FRIEND (his copy's prize
-# key) and optionally STASH_PUSH_FRIEND, into prizes-friend.enc; it skips with success while those aren't set.
-# This repository is public, so its logs are public: the script never prints results.
+# Checks the public NS&I prize checker for each holder's number around each monthly draw, and saves the results,
+# encrypted, to prizes.enc for the Stash app to read.
+# Setup: Settings > Secrets and variables > Actions > repository secret STASH_PRIZE_KEY (the prize key from setup).
+# Holder's numbers come from the app (Settings → Premium Bonds; sent encrypted, only the prize key reads them) and/or
+# the secret NSI_HOLDER (one or more numbers, separated by commas or new lines). Optionally STASH_PUSH (from the app's
+# Settings > Win Notifications) for a notification when there's a win.
+# A second job does the same for the friend's copy with STASH_PRIZE_KEY_FRIEND (his copy's prize key: his numbers come
+# from his app), optionally NSI_HOLDER_FRIEND and STASH_PUSH_FRIEND, into prizes-friend.enc; it skips with success
+# while it isn't set up.
+# A run goes red (and GitHub emails you) when results are missing: NS&I unreachable for three days while this month
+# isn't in, or the month still not in by the 15th.
+# This repository is public, so its logs are public: the script prints fixed text only, never numbers or results.
 name: Check Premium Bonds prizes
 on:
   schedule:
     - cron: '17 6,10,14,18,22 1-10 * *' # first ten days of every month, five times a day (UTC); stops once this month is in
-    - cron: '41 9 15 * *'               # mid-month safety check
+    - cron: '41 9 15 * *'               # mid-month safety check (and keeps the schedule alive)
   workflow_dispatch:                     # "Run workflow" button for a manual check
     inputs:
       test_push:
@@ -18,19 +23,32 @@ on:
         default: false
 permissions:
   contents: write
+  actions: write                         # lets the mid-month run re-enable this workflow (see "Keep the schedule on")
 concurrency:
   group: prizes
   cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      HAS_PUSH: ${{ secrets.STASH_PUSH != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
+      # GitHub turns off scheduled workflows in a repository with no activity for 60 days; enabling it again
+      # every month resets that clock. Harmless if it's already on.
+      - name: Keep the schedule on
+        if: ${{ github.event_name == 'schedule' && github.event.schedule == '41 9 15 * *' }}
+        continue-on-error: true
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prizes.yml/enable" --silent
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Install push library
+        if: ${{ env.HAS_PUSH == 'true' }}
+        continue-on-error: true
         run: npm install --no-save --no-package-lock --silent web-push@3.6.7
       - name: Check NS&I
         run: node .github/check-prizes.mjs
@@ -41,18 +59,23 @@ jobs:
           TEST_PUSH: ${{ github.event_name == 'workflow_dispatch' && inputs.test_push }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
       - name: Save results
+        if: ${{ always() }}                  # a red run (results late) still saves what it found
         run: sh .github/save.sh prizes.enc prizes-state.json
   friend:
     needs: check
     if: ${{ always() }}                    # runs even when the owner's check failed
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      HAS_PUSH: ${{ secrets.STASH_PUSH_FRIEND != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Install push library
+        if: ${{ env.HAS_PUSH == 'true' }}
+        continue-on-error: true
         run: npm install --no-save --no-package-lock --silent web-push@3.6.7
       - name: Check NS&I (friend)
         run: node .github/check-prizes.mjs
@@ -67,4 +90,5 @@ jobs:
           TEST_PUSH: ${{ github.event_name == 'workflow_dispatch' && inputs.test_push }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
       - name: Save results
+        if: ${{ always() }}
         run: sh .github/save.sh prizes-friend.enc prizes-friend-state.json
