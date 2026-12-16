@@ -89,6 +89,17 @@ if (!holders.length) {
 }
 console.log(holders.length === 1 ? 'Checking one holder’s number.' : 'Checking each holder’s number.');
 
+/* ---------- bank holidays ---------- */
+// draws.js bundles a copy of gov.uk's England and Wales list; the newest one comes from gov.uk itself (a short wait,
+// and the bundled list and standing rules if it doesn't answer). Fixed text only in the logs.
+const HOLIDAYS_URL = 'https://www.gov.uk/bank-holidays.json';
+try {
+  const r = await fetch(HOLIDAYS_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw 0;
+  const took = D.setHolidays(D.parseGovUk(await r.json()), Date.now());
+  console.log(took ? 'Bank holidays read from gov.uk.' : 'Bank holidays: gov.uk’s list didn’t check out; using the copy in draws.js.');
+} catch { console.log('Bank holidays: gov.uk not reached; using the copy in draws.js.'); }
+
 /* ---------- NS&I ---------- */
 // Errors are fixed text: a reply that isn't JSON must never reach the logs (it can echo the number back).
 async function ask(holder, period) {
