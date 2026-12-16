@@ -47,7 +47,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
 <div id="boot" role="status">Unlocking…</div>
 <form id="pw" hidden>
   <h1>Stash is locked</h1>
-  <p>Locked after 24 hours without use. Enter your password to continue.</p>
+  <p>Locked after a while without use. Enter your password to continue.</p>
   <button type="button" id="fid" hidden>Unlock with Face ID</button>
   <input id="pwIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password" aria-label="Password">
   <button type="submit">Unlock</button>
@@ -74,10 +74,12 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
 {
   // stash.key    the site key while the app is in use
   // stash.wrap   the same key encrypted with the user's password (set up by the app), for unlocking after inactivity
-  // stash.active last time the app was used; after 24 hours stash.key is removed and the password is needed
-  const SLOT = 'stash.key', WRAP = 'stash.wrap', ACTIVE = 'stash.active', IDLE = 24 * 3600e3;
+  // stash.active last time the app was used; after IDLE (30 min with Face ID, else 24 h) stash.key is removed and Face ID or the password is needed
+  const SLOT = 'stash.key', WRAP = 'stash.wrap', ACTIVE = 'stash.active', FID = 'stash.fid';
+  // 30 minutes away with Face ID on (one glance to unlock), else 24 hours
   const $ = id => document.getElementById(id);
   const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
+  const IDLE = ls.get(FID) ? 30 * 60e3 : 24 * 3600e3;
   const b64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
   const pick = s => { s = String(s || '').trim(); const m = /[#&]k=([A-Za-z0-9_-]{43})/.exec(s); if (m) return m[1]; return /^[A-Za-z0-9_-]{43}$/.test(s) ? s : null; };
 
