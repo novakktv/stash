@@ -1,5 +1,5 @@
 // Offline support for Stash. Caches the lock screen and the encrypted app; nothing readable.
-const CACHE = 'stash-ba986b9784';
+const CACHE = 'stash-cee9ddca01';
 const SHELL = ['./', 'index.html', 'app.enc', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -7,17 +7,19 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('stash-') && k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
-// Win notifications sent by the GitHub prize check (end-to-end encrypted Web Push)
+// Notifications sent by the GitHub prize check (end-to-end encrypted Web Push): a win opens Bonds, the monthly
+// "review is ready" one (go: 'home') opens Portfolio
+const goTo = e => '#' + ((e.notification.data && e.notification.data.go) === 'home' ? 'home' : 'bonds');
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Stash', { body: d.body || 'Premium Bonds results are in.', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || 'stash', data: { url: './#bonds' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Stash', { body: d.body || 'Premium Bonds results are in.', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || 'stash', data: { go: d.go === 'home' ? 'home' : 'bonds' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
     const c = cs.find(x => x.url.startsWith(self.registration.scope));
-    if (c) { c.navigate && c.navigate(c.url.split('#')[0] + '#bonds').catch(() => {}); return c.focus(); }
-    return self.clients.openWindow((e.notification.data && e.notification.data.url) || './');
+    if (c) { c.navigate && c.navigate(c.url.split('#')[0] + goTo(e)).catch(() => {}); return c.focus(); }
+    return self.clients.openWindow('./' + goTo(e));
   }));
 });
 self.addEventListener('fetch', e => {

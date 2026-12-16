@@ -38,7 +38,8 @@ catch { console.log('::warning::The state file couldn’t be read; starting it a
 const now = process.env.STASH_NOW ? new Date(process.env.STASH_NOW) : new Date(), ym = D.ymOf(now); // STASH_NOW: tests only
 
 // Win notifications: STASH_PUSH is a setup code made by the app (Settings > Win Notifications): this phone's
-// push subscription plus a VAPID key pair it generated. The message is end-to-end encrypted to the phone.
+// push subscription plus a VAPID key pair it generated. The message is end-to-end encrypted to the phone. The same
+// secret gets the monthly "review is ready" notification (below); go: 'home' makes it open Portfolio.
 const pushCode = String(process.env.STASH_PUSH || '').trim();
 async function push(msg) {
   if (!pushCode) return false;
@@ -58,6 +59,20 @@ if (process.env.TEST_PUSH === 'true') {
   const sent = await push({ title: 'Stash', body: 'Notifications are working. You’ll hear from Stash when you win on Premium Bonds.', tag: 'test' });
   if (!pushCode) console.log(`${OPTIONAL ? '' : '::error::'}No STASH_PUSH${SUF} secret found. Make a setup code in the app (Settings > Win Notifications) and add it as the secret STASH_PUSH${SUF}.`);
   process.exit(sent || (OPTIONAL && !pushCode) ? 0 : 1);
+}
+// Month in Review: early in each month one notification that last month's review is ready in the app (js/review.js
+// works it out on the phone; the card shows the 1st to the 8th). Only with a push secret, so only for whoever turned
+// on notifications, and generic: the month's name and no figure (nothing here can read the app's data). Sent on the
+// 1st, or the 2nd or 3rd if GitHub's schedule ran late, once: the marker is keyed (the public state file says
+// nothing) and saved straight away, so a run that stops early below still keeps it. Only once results have been
+// saved before (save.sh needs the results file to commit the state file, else the marker would be lost).
+if (pushCode && now.getDate() <= 3 && existsSync(OUT)) {
+  const rmark = hmac(`review:${ym}`).slice(0, 24);
+  const last = new Date(now.getFullYear(), now.getMonth() - 1, 15, 12).toLocaleString('en-GB', { month: 'long' });
+  if (state.reviewed !== rmark && await push({ title: 'Stash', body: `Your ${last} review is ready.`, tag: 'review-' + ym, go: 'home' })) {
+    state.reviewed = rmark;
+    try { writeFileSync(STATE, JSON.stringify(state, null, 2) + '\n'); } catch { console.log('::warning::The state file couldn’t be written.'); }
+  }
 }
 if (!force && state.doneMonth === ym && now.getDate() <= 10) { console.log('Already checked this month.'); process.exit(0); }
 
@@ -172,6 +187,6 @@ const first = answers[holders[0]];
 const plain = JSON.stringify({ v: 2, checkedAt: now.toISOString(), holders: byId, results: first });
 const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plain)));
 writeFileSync(OUT, Buffer.concat([Buffer.from(iv), Buffer.from(ct)]));
-writeFileSync(STATE, JSON.stringify({ hash, doneMonth: done, updated: now.toISOString().slice(0, 10), lastOk: answered.length ? now.toISOString().slice(0, 10) : state.lastOk, ...(pushed ? { pushed } : {}) }, null, 2) + '\n');
+writeFileSync(STATE, JSON.stringify({ hash, doneMonth: done, updated: now.toISOString().slice(0, 10), lastOk: answered.length ? now.toISOString().slice(0, 10) : state.lastOk, ...(pushed ? { pushed } : {}), ...(state.reviewed ? { reviewed: state.reviewed } : {}) }, null, 2) + '\n');
 console.log('Saved results.');
 process.exit(lateMsg());
