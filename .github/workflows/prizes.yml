@@ -43,7 +43,9 @@ jobs:
       - name: Keep the schedule on
         if: ${{ github.event_name == 'schedule' && github.event.schedule == '41 9 15 * *' }}
         continue-on-error: true
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prizes.yml/enable" --silent
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prizes.yml/enable" --silent
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/morning.yml/enable" --silent || true # the Morning Summary's schedule too
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Install push library

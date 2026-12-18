@@ -1,0 +1,36 @@
+# Stash's Morning Summary: asks the glasses server (glasses-apps.vercel.app, api/_lib/stash/morning.ts) every 5 minutes
+# through the morning to send the summaries that are due. The server decides who is due (each phone's chosen time, UK,
+# BST or GMT), never sends one twice in a day, and builds and encrypts each message for that phone only: this job
+# holds no data and only says "now". Vercel's free plan runs its own schedules once a day and anywhere within the hour,
+# so they can't keep a chosen time; GitHub's run every few minutes here (sometimes a little late: the server sends up
+# to 3 hours after the chosen time, so a late run still counts).
+# Setup: repository secret STASH_MORNING_SECRET = the same value as MORNING_SECRET in the glasses-apps Vercel project.
+# The job skips with success while it isn't set. This repository is public, so its logs are public: the job prints
+# the HTTP status only, never the server's reply.
+name: Morning Summary
+on:
+  schedule:
+    - cron: '3-58/5 4-11 * * *'   # every 5 minutes, 04:03-11:58 UTC (05:00-10:30 UK in winter and summer, plus slack)
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: morning
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      HAS_SECRET: ${{ secrets.STASH_MORNING_SECRET != '' }}
+    steps:
+      - name: Ask the server to send the summaries that are due
+        if: ${{ env.HAS_SECRET == 'true' }}
+        env:
+          SECRET: ${{ secrets.STASH_MORNING_SECRET }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 -H "Authorization: Bearer $SECRET" 'https://glasses-apps.vercel.app/api/stash?action=mornrun' || echo 000)
+          echo "Server answered $code."
+          if [ "$code" = 401 ] || [ "$code" = 503 ]; then echo "::warning::The server refused the run: check that STASH_MORNING_SECRET matches MORNING_SECRET (and SNAP_KEY is set) on Vercel."; fi
+      - name: Not set up
+        if: ${{ env.HAS_SECRET != 'true' }}
+        run: echo "No STASH_MORNING_SECRET secret yet; nothing to do."
