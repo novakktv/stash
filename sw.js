@@ -1,10 +1,10 @@
 // Offline support for Stash. Caches the lock screen and the encrypted app; nothing readable.
-const CACHE = 'stash-34454314e4';
+const CACHE = 'stash-7b057b6498', LOGOS = 'stash-logos';
 const SHELL = ['./', 'index.html', 'app.enc', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   // only Stash's own old caches: other apps may share this origin
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('stash-') && k !== CACHE).map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('stash-') && k !== CACHE && k !== LOGOS).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 // Notifications sent by the GitHub prize check (end-to-end encrypted Web Push): a win opens Bonds, the monthly
@@ -23,6 +23,7 @@ self.addEventListener('notificationclick', e => {
   }));
 });
 self.addEventListener('fetch', e => {
+  if (e.request.method === 'GET' && LOGO_URL.test(e.request.url)) return e.respondWith(logo(e, LOGOS));
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(race(e.request));
@@ -37,4 +38,23 @@ function race(req) {
     net.then(r => { if (r.ok) { clearTimeout(t); give(r); } else cached().then(c => { clearTimeout(t); give(c || r); }); })
       .catch(() => cached().then(c => { clearTimeout(t); give(c || Response.error()); }));
   });
+}
+
+const LOGO_URL = /^https:\/\/glasses-apps\.vercel\.app\/api\/stash\?action=logo&sym=[A-Z0-9.%-]{1,40}$/, LOGO_MAX = 300, LOGO_AGE = 7 * 864e5;
+function logo(e, name) {
+  const u = e.request.url;
+  const get = c => fetch(u, { mode: 'cors', credentials: 'omit' }).then(r => {
+    const type = r.headers.get('content-type') || '';
+    if (r.status === 200 && /^image\/(png|jpeg|webp)$/.test(type)) {
+      // kept with the time it was fetched (a CORS reply doesn't show its Date header)
+      r.clone().blob().then(b => c.put(u, new Response(b, { headers: { 'content-type': type, 'x-stash-at': String(Date.now()) } })))
+        .then(() => c.keys()).then(ks => Promise.all(ks.slice(0, Math.max(0, ks.length - LOGO_MAX)).map(k => c.delete(k)))).catch(() => {});
+    }
+    return r;
+  });
+  return caches.open(name).then(c => c.match(u).then(hit => {
+    if (!hit) return get(c);
+    if (!(Date.now() - (+hit.headers.get('x-stash-at') || 0) < LOGO_AGE)) { try { e.waitUntil(get(c).catch(() => {})); } catch {} }
+    return hit;
+  })).catch(() => fetch(e.request));
 }
