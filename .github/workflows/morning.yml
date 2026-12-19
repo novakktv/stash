@@ -4,15 +4,19 @@
 # holds no data and only says "now". Vercel's free plan runs its own schedules once a day and anywhere within the hour,
 # so they can't keep a chosen time; GitHub's run every few minutes here (sometimes a little late: the server sends up
 # to 3 hours after the chosen time, so a late run still counts).
-# Setup: repository secret STASH_MORNING_SECRET = the same value as MORNING_SECRET in the glasses-apps Vercel project.
-# The job skips with success while it isn't set. This repository is public, so its logs are public: the job prints
-# the HTTP status only, never the server's reply.
+# No setup needed: the job proves who it is with a GitHub Actions OIDC ID token (audience stash-morning, valid a few
+# minutes), which the server checks against GitHub's published keys: it must come from this repository's main branch,
+# this workflow, and a scheduled or manual run (api/_lib/stash/ghoidc.ts). No shared secret. A repository secret
+# STASH_MORNING_SECRET (= MORNING_SECRET on Vercel), if one is ever set, is used only when GitHub can't give a token.
+# This repository is public, so its logs are public: the job prints the HTTP status only, never the token or the
+# server's reply.
 name: Morning Summary
 on:
   schedule:
     - cron: '3-58/5 4-11 * * *'   # every 5 minutes, 04:03-11:58 UTC (05:00-10:30 UK in winter and summer, plus slack)
   workflow_dispatch:
-permissions: {}
+permissions:
+  id-token: write   # only to ask GitHub for the ID token; no access to the repository's contents
 concurrency:
   group: morning
   cancel-in-progress: false
@@ -20,17 +24,22 @@ jobs:
   send:
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    env:
-      HAS_SECRET: ${{ secrets.STASH_MORNING_SECRET != '' }}
     steps:
       - name: Ask the server to send the summaries that are due
-        if: ${{ env.HAS_SECRET == 'true' }}
         env:
           SECRET: ${{ secrets.STASH_MORNING_SECRET }}
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 -H "Authorization: Bearer $SECRET" 'https://glasses-apps.vercel.app/api/stash?action=mornrun' || echo 000)
-          echo "Server answered $code."
-          if [ "$code" = 401 ] || [ "$code" = 503 ]; then echo "::warning::The server refused the run: check that STASH_MORNING_SECRET matches MORNING_SECRET (and SNAP_KEY is set) on Vercel."; fi
-      - name: Not set up
-        if: ${{ env.HAS_SECRET != 'true' }}
-        run: echo "No STASH_MORNING_SECRET secret yet; nothing to do."
+          tok=$(curl -s --fail --max-time 20 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=stash-morning" 2>/dev/null | jq -r '.value // empty' 2>/dev/null || true)
+          if [ -n "$tok" ]; then
+            echo "::add-mask::$tok"
+            auth="$tok"; how="GitHub ID token"
+          elif [ -n "$SECRET" ]; then
+            auth="$SECRET"; how="STASH_MORNING_SECRET"
+          else
+            echo "::warning::GitHub gave no ID token (the workflow needs permissions: id-token: write); nothing sent this time."
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 -H "Authorization: Bearer $auth" 'https://glasses-apps.vercel.app/api/stash?action=mornrun' || echo 000)
+          echo "Server answered $code ($how)."
+          if [ "$code" = 401 ]; then echo "::warning::The server refused the run: the token must come from novakktv/stash main, this workflow, a scheduled or manual run."; fi
+          if [ "$code" = 503 ]; then echo "::warning::The server couldn't check the run right now (GitHub's keys); the next run tries again."; fi
