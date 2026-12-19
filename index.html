@@ -44,8 +44,19 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--art),var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
-#lock,#pw,#setpw{width:100%;max-width:420px;border:1px solid var(--line);border-radius:22px;background:var(--card);padding:26px 24px;box-shadow:0 14px 40px -18px rgba(0,0,0,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
-#lock[hidden],#pw[hidden],#setpw[hidden]{display:none}
+#lock,#pw,#setpw,#plink{width:100%;max-width:420px;border:1px solid var(--line);border-radius:22px;background:var(--card);padding:26px 24px;box-shadow:0 14px 40px -18px rgba(0,0,0,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#lock[hidden],#pw[hidden],#setpw[hidden],#plink[hidden]{display:none}
+#orPc[hidden],#toPair[hidden]{display:none}
+/* Link to my phone (a computer): the steps, the code, the five words to compare with the phone */
+.or{display:flex;align-items:center;gap:10px;margin:18px 0 0;color:var(--soft);font-size:13px}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+ol.steps{margin:0 0 14px;padding-left:20px;color:var(--soft);font-size:14px}
+ol.steps b,p b{color:var(--ink)}
+#plCode{font:700 22px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.14em;text-align:center;text-transform:uppercase}
+.words{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:4px 0 14px}
+.words span{padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-weight:600}
+.tip{margin:14px 0 0;font-size:13px}
+@media (min-width:900px){#lock,#plink{max-width:460px}}
 #setpw input+input{margin-top:10px}
 button.alt{background:transparent;border-color:var(--line);color:var(--soft);font-weight:500}
 h1{font-size:24px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
@@ -84,6 +95,28 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   <button type="submit">Unlock</button>
   <p class="err" id="err" role="alert"></p>
   <button type="button" class="alt" id="toPw" hidden>Back to password</button>
+  <p class="or" id="orPc">or, on a computer</p>
+  <button type="button" id="toPair">Link to My Phone</button>
+</form>
+<form id="plink" hidden>
+  <h1>Link to your phone</h1>
+  <div id="plA">
+    <ol class="steps">
+      <li>On your phone, open Stash and go to <b>Settings → Link a Computer</b>.</li>
+      <li>Tap <b>Link a Computer</b>, then type the code it shows here.</li>
+    </ol>
+    <input id="plCode" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" aria-label="Code from your phone">
+    <button type="submit" id="plGo">Link</button>
+  </div>
+  <div id="plB" hidden>
+    <p>Check that your phone shows these same five words, then tap <b>Allow</b> on your phone.</p>
+    <p class="words" id="plWords" aria-label="Check these words"></p>
+    <p id="plLeft"></p>
+    <button type="button" class="alt" id="plCancel">Cancel</button>
+  </div>
+  <p class="err" id="plErr" role="alert"></p>
+  <p class="tip">This computer then shows your phone’s Stash, view only, kept up to date. Tip: install Stash as an app here: in Chrome or Edge, open the browser’s menu and choose <b>Install Stash</b>.</p>
+  <button type="button" class="alt" id="plBack">Use an invite link instead</button>
 </form>
 <script>
 {
@@ -123,7 +156,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   // offline (or the site is down) with a saved key: say so, keep the key and open by itself once back online
   function waitOnline(k) {
     $('boot').hidden = false; $('boot').textContent = OFF;
-    for (const id of ['pw', 'lock', 'setpw']) $(id).hidden = true;
+    for (const id of ['pw', 'lock', 'setpw', 'plink']) $(id).hidden = true;
     let busy = false;
     const again = () => { if (busy) return; busy = true; open(k).catch(e => { busy = false; if (badKey(e)) { ls.del(SLOT); showLock('Your saved key no longer works. Paste a current invite link.'); } }); };
     addEventListener('online', again); setInterval(() => { if (!document.hidden) again(); }, 15000);
@@ -193,12 +226,13 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     $('pwErr').textContent = '';
     open(k).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
   }
-  const show = id => { $('boot').hidden = true; $('pw').hidden = id !== 'pw'; $('lock').hidden = id !== 'lock'; $('setpw').hidden = id !== 'setpw'; setTimeout(() => (id === 'pw' ? $('pwIn') : id === 'setpw' ? $('np1') : $('k'))?.focus(), 50); };
+  const show = id => { $('boot').hidden = true; for (const f of ['pw', 'lock', 'setpw', 'plink']) $(f).hidden = id !== f; setTimeout(() => (id === 'pw' ? $('pwIn') : id === 'setpw' ? $('np1') : id === 'plink' ? $('plCode') : $('k'))?.focus(), 50); };
   let forgot = false; // the invite-link form was opened from the password screen: a link unlocks and sets a new password
   function showLock(msg, fromPw) {
     forgot = !!(fromPw && ls.get(WRAP));
     if (forgot) $('lockP').textContent = 'Paste your invite link (or its key). Once it’s checked you can choose a new password; your Stash on this device stays as it is.';
     $('toPw').hidden = !forgot;
+    $('orPc').hidden = $('toPair').hidden = forgot || !!window.STASH_INSTANCE; // the owner's copy only, for now; a forgotten password is this device's own Stash: no linking from there
     show('lock'); $('err').textContent = msg || '';
   }
 
@@ -216,7 +250,9 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   }
   else {
     const k = fromLink || ls.get(SLOT);
-    if (!k) showLock();
+    // a linked computer the phone removed (js/link.js): say so, once
+    const gone = ss.get('stash.unlinked'); ss.del('stash.unlinked');
+    if (!k) showLock(gone ? 'This computer was unlinked from your phone. Link it again to see your Stash here.' : '');
     else open(k, !!fromLink && wasLocked).catch(e => {
       if (!badKey(e)) { if (fromLink) showLock('You’re offline. Open the invite link again when you’re back online.'); else waitOnline(k); return; }
       if (!fromLink) ls.del(SLOT);
@@ -238,6 +274,92 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   $('toLink').onclick = () => { fidAbort?.abort(); showLock('', true); };
   $('toPw').onclick = () => show('pw');
   $('fid').onclick = () => tryFaceId(false);
+  /* Link to my phone (a computer; js/link.js on the phone has the other half, and the details). The computer makes an
+   * ephemeral P-256 ECDH key pair, posts its public key under the code from the phone (glasses-apps ?action=link, step
+   * join), shows five words from SHA-256("stash-link-fp-v1" ‖ phone key ‖ computer key) to compare with the phone, and
+   * waits (step fetch) for the phone's Allow. The answer is encrypted to this computer (ECDH → HKDF-SHA256 → AES-GCM):
+   * the invite key, which opens the app here, and the mirror id, read token and key, kept device-only in stash.link.
+   * With stash.link the app opens as a read-only mirror of the phone (js/view.js, js/link.js). */
+  const LAPI = 'https://glasses-apps.vercel.app/api/stash?action=link', LAPP = window.STASH_INSTANCE?.id || 'owner', LINK = 'stash.link';
+  const WORDS = 'acorn actor adult agent alarm album alien alley amber angel ankle apple apron arena arrow atlas attic audio award bacon badge bagel baker bamboo banjo barn basil basket beach beard beetle bell bench berry bike bird blade blank blaze blimp block bloom board boat bonus book boot bottle bowl brain brass bread brick bride broom brush bubble bucket bugle cabin cable cactus camel camera candle canoe canyon carpet carrot castle cattle cello chair chalk cherry chess chief cider cinema circus clock cloud clover coast cobra cocoa coffee comet coral cotton cowboy crab crane crayon crown cube curtain dagger daisy dancer delta denim desert diamond dinner dolphin donkey dragon drawer dream drum eagle easel echo elbow ember engine falcon feather fence ferry fiddle finger flame flute forest fossil fox frog galaxy garden garlic gecko ghost giant ginger glove goat gold grape gravel guitar hammer harbor harp hawk helmet hero honey hornet horse hotel igloo island ivory jacket jaguar jelly jewel jigsaw juice jungle kayak kettle kitten koala ladder lagoon lamp lantern laser lemon lily lion lizard llama lobster magnet mango maple marble meadow melon meteor mirror mitten monkey moose mosaic motor muffin napkin needle nest noodle oasis ocean olive onion orange orbit orchid otter owl paddle palace panda parrot peach peanut pebble pepper piano pickle pillow pilot pirate planet plum pocket poem pony potato puzzle quartz quilt rabbit radio rainbow raven robot rocket saddle salmon sandal scarf shark shell silver snail socket spider spoon squid statue sunset tiger tomato tulip turtle violin walnut whale wizard yacht zebra'.split(' ');
+  const te = new TextEncoder();
+  const u64 = b => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+  const K43 = /^[A-Za-z0-9_-]{43}$/;
+  const normCode = v => { const c = String(v || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[\s-]/g, ''); return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(c) ? c : null; };
+  // "Chrome on Windows": shown on the phone's Allow prompt and in its list of linked computers
+  function devName() {
+    const u = navigator.userAgent;
+    const b = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'A browser';
+    const o = /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'ChromeOS' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android' : /Linux/.test(u) ? 'Linux' : 'a computer';
+    return `${b} on ${o}`;
+  }
+  const lpost = body => fetch(LAPI, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: LAPP, ...body }) });
+  let pl = null; // {code, cs, priv, pub, ppub, exp, poll, tick}
+  function plReset(msg) {
+    if (pl) { clearInterval(pl.poll); clearInterval(pl.tick); }
+    pl = null; $('plA').hidden = false; $('plB').hidden = true; $('plGo').disabled = false; $('plErr').textContent = msg || '';
+  }
+  function showPair() { plReset(); $('plCode').value = ''; show('plink'); }
+  $('toPair').onclick = showPair;
+  $('plBack').onclick = () => { if (pl) lpost({ step: 'cancel', code: pl.code, cs: pl.cs }).catch(() => {}); plReset(); showLock(); };
+  $('plCancel').onclick = () => { if (pl) lpost({ step: 'cancel', code: pl.code, cs: pl.cs }).catch(() => {}); plReset(); };
+  $('plCode').addEventListener('input', e => { const v = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8); e.target.value = v.length > 4 ? v.slice(0, 4) + '-' + v.slice(4) : v; if (!pl) $('plErr').textContent = ''; });
+  $('plink').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (pl) return;
+    const code = normCode($('plCode').value);
+    if (!code) { $('plErr').textContent = 'Type the 8-character code your phone shows (like 7K2M-Q9XD).'; return; }
+    $('plErr').textContent = 'Checking…'; $('plGo').disabled = true;
+    let pair, pub, r;
+    try {
+      pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+      pub = u64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+    } catch { plReset('This browser can’t link. Try Chrome, Edge or Safari.'); return; }
+    const cs = u64(crypto.getRandomValues(new Uint8Array(32)));
+    try { r = await lpost({ step: 'join', code, cs, pub, name: devName() }); } catch { plReset('You’re offline. Try again when you’re back online.'); return; }
+    if (r.status === 404) { plReset('That code isn’t right, or it has expired. Check it, or make a new one on your phone.'); return; }
+    if (r.status === 409) { plReset('That code has already been used. Make a new one on your phone.'); return; }
+    if (r.status === 429) { plReset('Too many tries. Wait a few minutes, then try again.'); return; }
+    if (!r.ok) { plReset('Couldn’t reach Stash’s server. Try again in a minute.'); return; }
+    let j; try { j = await r.json(); } catch { j = {}; }
+    if (!/^B[A-Za-z0-9_-]{86}$/.test(j.pub || '')) { plReset('Couldn’t reach Stash’s server. Try again in a minute.'); return; }
+    const p = pl = { code, cs, priv: pair.privateKey, pub, ppub: j.pub, exp: Math.min(+j.exp || 0, Date.now() + 600e3) || Date.now() + 600e3 };
+    const fp = new Uint8Array(await crypto.subtle.digest('SHA-256', cat(te.encode('stash-link-fp-v1'), b64(p.ppub), b64(p.pub))));
+    $('plWords').innerHTML = ''; for (const x of fp.slice(0, 5)) { const sp = document.createElement('span'); sp.textContent = WORDS[x]; $('plWords').append(sp); }
+    $('plA').hidden = true; $('plB').hidden = false; $('plErr').textContent = '';
+    const left = () => { const ms = p.exp - Date.now(); if (ms <= 0) { plReset('The code expired before your phone answered. Make a new one on your phone.'); return; } $('plLeft').textContent = `Waiting for your phone… (${Math.ceil(ms / 60e3)} min left)`; };
+    p.tick = setInterval(left, 1000); left();
+    p.poll = setInterval(async () => {
+      if (pl !== p || p.busy) return;
+      p.busy = true;
+      try {
+        const q = await lpost({ step: 'fetch', code: p.code, cs: p.cs });
+        if (pl !== p) return;
+        if (q.status === 404) { plReset('The code expired before your phone answered. Make a new one on your phone.'); return; }
+        if (!q.ok) return;
+        const a = await q.json();
+        if (a.state === 'denied') { plReset('Your phone said no. Nothing was shared with this computer.'); return; }
+        if (a.state !== 'allowed') return;
+        clearInterval(p.poll); clearInterval(p.tick);
+        let o;
+        try {
+          const other = await crypto.subtle.importKey('raw', b64(p.ppub), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+          const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: other }, p.priv, 256);
+          const base = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+          const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('stash-link-v1'), info: cat(te.encode('box'), b64(p.ppub), b64(p.pub)) }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+          const buf = Uint8Array.from(atob(a.box), c => c.charCodeAt(0));
+          o = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12))));
+        } catch { o = null; }
+        if (!o || o.v !== 1 || o.app !== LAPP || !K43.test(o.k) || !K43.test(o.mid) || !K43.test(o.tok) || !K43.test(o.mk)) { plReset('Your phone’s answer couldn’t be opened here. Try linking again.'); return; }
+        pl = null;
+        ls.set(LINK, JSON.stringify({ v: 1, mid: o.mid, tok: o.tok, mk: o.mk, at: Date.now(), own: !!(ls.get(SLOT) || ls.get(WRAP)) }));
+        $('plLeft').textContent = 'Linked. Opening Stash…';
+        open(o.k).catch(e2 => { ls.del(LINK); plReset(badKey(e2) ? 'That didn’t open Stash. Link again from your phone.' : 'You’re offline. Try again when you’re back online.'); });
+      } catch {} finally { p.busy = false; }
+    }, 2500);
+  });
+
   $('lock').addEventListener('submit', e => {
     e.preventDefault();
     const v = pick($('k').value) || pick('#k=' + $('k').value.trim());
