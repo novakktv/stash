@@ -46,6 +46,7 @@ jobs:
         run: |
           gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prizes.yml/enable" --silent
           gh api -X PUT "repos/${{ github.repository }}/actions/workflows/morning.yml/enable" --silent || true # the Morning Summary's schedule too
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/health.yml/enable" --silent || true # and the weekly health check's
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Install push library

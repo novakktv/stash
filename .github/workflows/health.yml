@@ -1,0 +1,89 @@
+# Stash's weekly health check (the owner, Dec 2026: "do a weekly health check"). Every Monday this asks the glasses
+# server (glasses-apps.vercel.app, api/_lib/stash/health.ts) to test every data source Stash depends on with small,
+# known requests: Yahoo quotes (a US share, a London share in pence, an ETF), exchange rates and yesterday's close,
+# 5-minute and crypto price history, CoinGecko prices, an EVM and a Solana token, Premium Bonds odds, bank holidays,
+# Trading 212 (no key: only that it answers), plus any disagreements between amounts that the app reported. Each check
+# is ok, slow or fail, with sanity checks (prices above 0, a plausible exchange rate, a recent quote while its market is
+# open, history with points and no absurd jumps, pence vs pounds).
+# Anything failing makes this run fail, so GitHub emails the repository's owner. The server also sends one short
+# notification to the owner's phone when the Morning Summary is on; if it couldn't, this job sends it with the Win
+# Notifications setup code (the STASH_PUSH secret, optional), the same way the prize check does.
+# No setup needed: the job proves who it is with a GitHub Actions OIDC ID token (audience stash-health, valid a few
+# minutes), which the server checks against GitHub's published keys: it must come from this repository's main branch,
+# this workflow, and a scheduled or manual run (api/_lib/stash/ghoidc.ts). No shared secret.
+# This repository is public, so its logs are public: the job prints check names, ok / slow / fail and the server's fixed
+# reason only (never upstream text), never the token, the setup code or the server's full reply. No private data is used or sent anywhere.
+name: Weekly Health Check
+on:
+  schedule:
+    - cron: '47 10 * * 1'   # Mondays 10:47 UTC: London is open (its quote must be recent), an off-peak minute
+  workflow_dispatch:
+permissions:
+  id-token: write   # only to ask GitHub for the ID token; no access to the repository's contents
+concurrency:
+  group: health
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      HAS_PUSH: ${{ secrets.STASH_PUSH != '' }}
+    steps:
+      - name: Run the health check on the server
+        id: run
+        run: |
+          set +e
+          tok=$(curl -s --fail --max-time 20 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=stash-health" 2>/dev/null | jq -r '.value // empty' 2>/dev/null)
+          if [ -z "$tok" ]; then
+            echo "::error::GitHub gave no ID token (the workflow needs permissions: id-token: write)."
+            echo "failing=the weekly check itself" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "::add-mask::$tok"
+          out=$(mktemp)
+          code=$(curl -s -o "$out" -w '%{http_code}' --max-time 150 -H "Authorization: Bearer $tok" 'https://glasses-apps.vercel.app/api/stash?action=health' || echo 000)
+          unset tok
+          echo "Server answered $code."
+          if [ "$code" != 200 ] || ! jq -e '.checks | type == "array"' "$out" >/dev/null 2>&1; then
+            rm -f "$out"
+            if [ "$code" = 401 ]; then echo "::error::The server refused the run: the token must come from novakktv/stash main, this workflow, a scheduled or manual run."; fi
+            if [ "$code" = 503 ]; then echo "::error::The server couldn't check the run right now (GitHub's keys)."; fi
+            echo "failing=the glasses server" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          # names, ok / slow / fail and the server's fixed reason only
+          jq -r '.checks[] | "\(if .s == "fail" then "FAIL" elif .s == "slow" then "slow" else "ok  " end)  \(.n)\(if .why then " - " + .why else "" end)"' "$out" | tr -cd 'A-Za-z0-9 ,&().:/%_\n-'
+          ok=$(jq -r '.ok' "$out")
+          failing=$(jq -r '[.checks[] | select(.s == "fail") | .l] | join(", ")' "$out" | tr -cd 'A-Za-z0-9 ,&().-' | cut -c1-200)
+          alert=$(jq -r '.alert // "none"' "$out" | tr -cd 'a-z')
+          rm -f "$out"
+          echo "alert=$alert" >> "$GITHUB_OUTPUT"
+          if [ "$ok" != true ]; then
+            echo "failing=$failing" >> "$GITHUB_OUTPUT"
+            echo "::error::Failing: $failing"
+            exit 1
+          fi
+          echo "Everything OK."
+      # only when the server didn't (or couldn't) tell the phone itself; the same notification tag, so never two
+      - name: Tell the owner's phone
+        if: ${{ failure() && env.HAS_PUSH == 'true' && steps.run.outputs.alert != 'sent' && steps.run.outputs.alert != 'already' }}
+        continue-on-error: true
+        env:
+          STASH_PUSH: ${{ secrets.STASH_PUSH }}
+          FAILING: ${{ steps.run.outputs.failing }}
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-save --no-package-lock --silent web-push@3.6.7 >/dev/null 2>&1 || { echo "::warning::The push library couldn't be installed."; exit 0; }
+          node --input-type=module -e '
+            try {
+              const c = JSON.parse(Buffer.from(String(process.env.STASH_PUSH || "").trim(), "base64url").toString("utf8"));
+              const webpush = (await import("web-push")).default;
+              webpush.setVapidDetails("https://github.com", c.pub, c.priv);
+              const what = String(process.env.FAILING || "a service").slice(0, 120) || "a service";
+              await webpush.sendNotification(c.s, JSON.stringify({ title: "Stash", body: `Stash health check: ${what} failing — being looked at`, tag: "stash-health", go: "home" }), { TTL: 86400 });
+              console.log("Notification sent.");
+            } catch (e) {
+              console.log("::warning::The notification couldn’t be sent" + (e && e.statusCode ? " (the push service refused it)" : "") + ".");
+            }
+          '
