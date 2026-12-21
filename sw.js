@@ -1,5 +1,5 @@
 // Offline support for Stash. Caches the lock screen and the encrypted app; nothing readable.
-const CACHE = 'stash-89e628354a', LOGOS = 'stash-logos';
+const CACHE = 'stash-d3ac49ef06', LOGOS = 'stash-logos2';
 const SHELL = ['./', 'index.html', 'app.enc', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -40,7 +40,7 @@ function race(req) {
   });
 }
 
-const LOGO_URL = /^https:\/\/glasses-apps\.vercel\.app\/api\/stash\?action=logo&sym=[A-Z0-9.%-]{1,40}$/, LOGO_MAX = 300, LOGO_AGE = 7 * 864e5;
+const LOGO_URL = /^https:\/\/glasses-apps\.vercel\.app\/api\/stash\?action=logo&sym=[A-Z0-9.%-]{1,40}&v=2$/, LOGO_MAX = 300, LOGO_AGE = 7 * 864e5;
 function logo(e, name) {
   const u = e.request.url;
   const get = c => fetch(u, { mode: 'cors', credentials: 'omit' }).then(r => {
