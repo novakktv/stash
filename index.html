@@ -7,9 +7,10 @@
 <title>Stash</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<!-- Where Stash may connect: every host the app uses (tests/csp.js checks this list against js/*.js). A relay
-     for NS&I must be on *.workers.dev or glasses-apps. Kept for the app too: document.write keeps this policy. -->
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://glasses-apps.vercel.app https://stash-backup.stash-55908274.workers.dev https://api.github.com https://raw.githubusercontent.com https://novakktv.github.io https://api.coingecko.com https://api.frankfurter.dev https://open.er-api.com https://mempool.space https://blockstream.info https://api.blockcypher.com https://*.publicnode.com https://*.drpc.org https://mainnet.era.zksync.io https://rpc-gel.inkonchain.com https://rpc-qnd.inkonchain.com https://api.blockchair.com https://api.mainnet-beta.solana.com https://rpc.mainnet.chain.robinhood.com https://rpc.mainnet.arc.io https://rpc.hyperliquid.xyz https://rpc.elysium.kinetiq.xyz https://api.trongrid.io https://apilist.tronscanapi.com https://toncenter.com https://tonapi.io https://free.rpc.fastnear.com https://rpc.mainnet.near.org https://rpc.starknet.lava.build https://lite-api.jup.ag https://api.jup.ag https://api.dexscreener.com https://api.geckoterminal.com https://api.kraken.com https://api.exchange.coinbase.com wss://ws-feed.exchange.coinbase.com wss://ws.kraken.com https://*.workers.dev https://fonts.googleapis.com https://fonts.gstatic.com https://api.hyperliquid.xyz https://mainnet.unichain.org https://rpc.monad.xyz https://api.mainnet.abs.xyz https://mainnet.megaeth.com https://mainnet.storyrpc.io https://rpc.plasma.to https://rpc.xlayer.tech https://xlayerrpc.okx.com https://rpc.stable.xyz https://rpc.mainnet.tempo.xyz; object-src 'none'; base-uri 'self'">
+<!-- Where Stash may connect: every host the app uses (tests/csp.js checks this list against js/*.js). NS&I prize
+     checks go through glasses-apps (?action=prizes) or GitHub; no other relay host is allowed. The one *.workers.dev host is Stash's own backup price server (exactly that host,
+     never *.workers.dev). Kept for the app too: document.write keeps this policy. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://glasses-apps.vercel.app https://stash-backup.stash-55908274.workers.dev https://api.github.com https://raw.githubusercontent.com https://novakktv.github.io https://api.coingecko.com https://api.frankfurter.dev https://open.er-api.com https://mempool.space https://blockstream.info https://api.blockcypher.com https://*.publicnode.com https://*.drpc.org https://mainnet.era.zksync.io https://rpc-gel.inkonchain.com https://rpc-qnd.inkonchain.com https://api.blockchair.com https://api.mainnet-beta.solana.com https://rpc.mainnet.chain.robinhood.com https://rpc.mainnet.arc.io https://rpc.hyperliquid.xyz https://rpc.elysium.kinetiq.xyz https://api.trongrid.io https://apilist.tronscanapi.com https://toncenter.com https://tonapi.io https://free.rpc.fastnear.com https://rpc.mainnet.near.org https://rpc.starknet.lava.build https://lite-api.jup.ag https://api.jup.ag https://api.dexscreener.com https://api.geckoterminal.com https://api.kraken.com https://api.exchange.coinbase.com wss://ws-feed.exchange.coinbase.com wss://ws.kraken.com https://fonts.googleapis.com https://fonts.gstatic.com https://api.hyperliquid.xyz https://mainnet.unichain.org https://rpc.monad.xyz https://api.mainnet.abs.xyz https://mainnet.megaeth.com https://mainnet.storyrpc.io https://rpc.plasma.to https://rpc.xlayer.tech https://xlayerrpc.okx.com https://rpc.stable.xyz https://rpc.mainnet.tempo.xyz; img-src 'self' data: blob: https://glasses-apps.vercel.app https://dd.dexscreener.com https://cdn.dexscreener.com https://assets.coingecko.com https://coin-images.coingecko.com https://static.alchemyapi.io https://raw.githubusercontent.com; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'">
 <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -161,7 +162,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     $('boot').hidden = false; $('boot').textContent = OFF;
     for (const id of ['pw', 'lock', 'setpw', 'plink']) $(id).hidden = true;
     let busy = false;
-    const again = () => { if (busy) return; busy = true; open(k).catch(e => { busy = false; if (badKey(e)) { ls.del(SLOT); showLock('Your saved key no longer works. Paste a current invite link.'); } }); };
+    const again = () => { if (busy) return; busy = true; openOrMove(k).catch(e => { busy = false; if (badKey(e)) { ls.del(SLOT); showLock('Your saved key no longer works. Paste a current invite link.'); } }); };
     addEventListener('online', again); setInterval(() => { if (!document.hidden) again(); }, 15000);
   }
   const viewLink = /[#&]v=([A-Za-z0-9_-]{43})&d=([A-Za-z0-9_-]+)/.exec(location.hash);
@@ -170,10 +171,13 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
   // open(k, reset): reset = the invite link was used to get past the password (forgotten password). Once the link has
   // proved itself by decrypting the app, a new password is chosen and replaces stash.wrap. stash.v1 is never touched,
   // and stash.fid stays: Face ID wraps the site key itself, not the password, so it keeps working.
-  async function open(k, reset) {
+  async function decryptApp(k) {
     const buf = await getEnc('app.enc');
     const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
-    const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)));
+  }
+  async function open(k, reset, ready) {
+    const html = ready || await decryptApp(k);
     reset = !!(reset && ls.get(WRAP));
     // a reset saves the key only once the new password is set, so closing the app half way keeps it locked
     if (!reset) { ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now())); }
@@ -181,6 +185,63 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     if (reset || (window.STASH_INSTANCE && !ls.get(WRAP))) { await choosePw(k, reset); }
     if (reset) { ls.set(SLOT, k); ls.set(ACTIVE, String(Date.now())); }
     document.open(); document.write(html); document.close();
+  }
+  /* New keys (js/link.js Reset Keys, tools/rotate-keys.mjs): when the key this device has stops opening app.enc,
+   * handover.json (next to it) may hold the new one, encrypted to this phone's handover key (device-only stash.hand,
+   * made by Reset Keys) and the old key together: AES-GCM with HKDF-SHA256(ECDH(stash.hand, epk) ‖ old key, salt
+   * "stash-handover-v1", info epk ‖ phone pub). Only the phone that made the code, holding the old key, can read it; a
+   * computer (no stash.hand) can't, and gets the usual "no longer works". The new key is checked against app.enc first,
+   * then the wrappings this moment can redo are redone (the password just typed → stash.wrap, Face ID's secret →
+   * stash.fid; others are redone the next time they're used). stash.v1 and the rest of the device stay as they were. */
+  async function handover(old) {
+    let h = null; try { h = JSON.parse(ls.get('stash.hand')); } catch {}
+    if (!h?.jwk?.d || !/^B[A-Za-z0-9_-]{86}$/.test(h.pub || '') || !/^[A-Za-z0-9_-]{43}$/.test(old || '')) return null;
+    let j = null; try { const r = await fetch('handover.json', { cache: 'no-cache' }); if (r.ok) j = await r.json(); } catch {}
+    try {
+      const TE = new TextEncoder(), to = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', TE.encode(h.pub))), x => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
+      if (j?.v !== 1 || j.to !== to || !/^B[A-Za-z0-9_-]{86}$/.test(j.epk || '')) return null;
+      const priv = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: h.jwk.x, y: h.jwk.y, d: h.jwk.d }, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+      const epk = await crypto.subtle.importKey('raw', b64(j.epk), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: epk }, priv, 256));
+      const ikm = new Uint8Array(64); ikm.set(bits); ikm.set(b64(old), 32);
+      const info = new Uint8Array(130); info.set(b64(j.epk)); info.set(b64(h.pub), 65);
+      const base = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: TE.encode('stash-handover-v1'), info }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const o = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, key, b64(j.ct))));
+      return /^[A-Za-z0-9_-]{43}$/.test(o?.k || '') && o.k !== old ? o.k : null;
+    } catch { return null; }
+  }
+  async function moved(old, pw, prf) {
+    const k = await handover(old); if (!k) return null;
+    let html; try { html = await decryptApp(k); } catch { return null; }
+    let pwOk = false, fidOk = false;
+    if (pw && ls.get(WRAP)) { try { await wrapPw(k, pw); pwOk = true; } catch {} }
+    if (prf && ls.get(FID)) {
+      try {
+        const f = JSON.parse(ls.get(FID)), iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await crypto.subtle.importKey('raw', prf, 'AES-GCM', false, ['encrypt']);
+        ls.set(FID, JSON.stringify({ ...f, iv: u64b(iv), ct: u64b(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(k)))) }));
+        fidOk = true;
+      } catch {}
+    }
+    // done; pw / fid: that wrapping now holds the new key. Once nothing here still holds the old key, the private
+    // half goes: it can't open anything again (js/core.js does the same after redoing the default password's wrapping)
+    try {
+      const h = JSON.parse(ls.get('stash.hand')), n = { ...h, done: h.done || Date.now(), ...(pwOk ? { pw: 1 } : {}), ...(fidOk ? { fid: 1 } : {}) };
+      if ((!ls.get(WRAP) || n.pw) && (!ls.get(FID) || n.fid)) n.jwk = { ...n.jwk, d: undefined };
+      ls.set('stash.hand', JSON.stringify(n));
+    } catch {}
+    return { k, html };
+  }
+  // open, or (the key no longer opens the app: a real decryption failure) move to the new key first
+  async function openOrMove(k, reset, pw, prf) {
+    try { return await open(k, reset); }
+    catch (e) {
+      if (!badKey(e)) throw e;
+      const m = await moved(k, pw, prf);
+      if (!m) throw e;
+      return open(m.k, reset, m.html);
+    }
   }
   function choosePw(k, reset) {
     if (reset) {
@@ -195,15 +256,19 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
         if (a.length < 4) { $('npErr').textContent = 'Use at least 4 characters.'; return; }
         if (a !== b) { $('npErr').textContent = 'The two passwords don’t match.'; return; }
         $('npErr').textContent = 'Saving…';
-        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-        const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(a), 'PBKDF2', false, ['deriveKey']);
-        const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
-        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(k)));
-        const u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        ls.set(WRAP, JSON.stringify({ salt: u(salt), iv: u(iv), ct: u(ct), it: 310000 }));
+        await wrapPw(k, a);
         done();
       };
     });
+  }
+  const u64b = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  // stash.wrap: the site key encrypted with the password (PBKDF2-SHA256 → AES-GCM)
+  async function wrapPw(k, a) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(a), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(k)));
+    ls.set(WRAP, JSON.stringify({ salt: u64b(salt), iv: u64b(iv), ct: u64b(ct), it: 310000 }));
   }
   async function unwrap(pw) {
     const w = JSON.parse(ls.get(WRAP));
@@ -212,13 +277,14 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(w.iv) }, key, b64(w.ct)));
   }
   // Face ID (set up in the app's Settings): a passkey's PRF secret decrypts the site key kept in stash.fid
-  let fidAbort = null;
+  let fidAbort = null, fidOut = null;
   async function faceId() {
     fidAbort?.abort(); const ctl = fidAbort = new AbortController();
     const f = JSON.parse(ls.get('stash.fid'));
     const a = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: b64(f.id) }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: b64(f.salt) } } } }, signal: ctl.signal });
     const out = a.getClientExtensionResults().prf?.results?.first;
     if (!out) throw new Error('no secret');
+    fidOut = out; // this page only: after a handover the new key is wrapped with it (moved)
     const key = await crypto.subtle.importKey('raw', out, 'AES-GCM', false, ['decrypt']);
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(f.iv) }, key, b64(f.ct)));
   }
@@ -227,7 +293,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     try { k = await faceId(); }
     catch (e) { if (!auto && e?.name !== 'AbortError') $('pwErr').textContent = e?.name === 'NotAllowedError' ? 'Face ID was cancelled. Try again or use your password.' : 'Face ID didn’t work. Use your password.'; return; }
     $('pwErr').textContent = '';
-    open(k).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
+    openOrMove(k, false, null, fidOut).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
   }
   const show = id => { $('boot').hidden = true; for (const f of ['pw', 'lock', 'setpw', 'plink']) $(f).hidden = id !== f; setTimeout(() => (id === 'pw' ? $('pwIn') : id === 'setpw' ? $('np1') : id === 'plink' ? $('plCode') : $('k'))?.focus(), 50); };
   let forgot = false; // the invite-link form was opened from the password screen: a link unlocks and sets a new password
@@ -256,14 +322,14 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     // a linked computer the phone removed (js/link.js): say so, once
     const gone = ss.get('stash.unlinked'); ss.del('stash.unlinked');
     if (!k) showLock(gone ? 'This computer was unlinked from your phone. Link it again to see your Stash here.' : '');
-    else open(k, !!fromLink && wasLocked).catch(e => {
+    else openOrMove(k, !!fromLink && wasLocked).catch(e => {
       if (!badKey(e)) { if (fromLink) showLock('You’re offline. Open the invite link again when you’re back online.'); else waitOnline(k); return; }
       if (!fromLink) ls.del(SLOT);
       showLock(fromLink ? 'That invite link doesn’t work any more.' : 'Your saved key no longer works. Paste a current invite link.');
     });
   }
 
-  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); const r = lockedNow(); open(v, r).catch(() => showLock('That invite link doesn’t work.', r)); } });
+  addEventListener('hashchange', () => { const v = pick(location.hash); if (v) { history.replaceState(null, '', location.pathname + location.search); const r = lockedNow(); openOrMove(v, r).catch(() => showLock('That invite link doesn’t work.', r)); } });
   let tries = 0;
   $('pw').addEventListener('submit', async e => {
     e.preventDefault();
@@ -272,7 +338,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     let k; try { k = await unwrap(pw); } catch { k = null; }
     if (!k) { tries++; $('pwIn').value = ''; $('pwErr').textContent = tries >= 5 ? 'Wrong password. Forgot it? Use your invite link below to set a new one.' : 'Wrong password.'; return; }
     $('pwErr').textContent = '';
-    open(k).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
+    openOrMove(k, false, pw).catch(e => { $('pwErr').textContent = badKey(e) ? 'This no longer opens Stash. Use your invite link below.' : OFF; });
   });
   $('toLink').onclick = () => { fidAbort?.abort(); showLock('', true); };
   $('toPw').onclick = () => show('pw');
@@ -369,7 +435,7 @@ button{margin-top:12px;width:100%;min-height:48px;font:inherit;font-weight:600;c
     if (!v) { $('err').textContent = 'That doesn’t look like an invite link.'; return; }
     $('err').textContent = '';
     // pasted while a password is set (forgotten, or the saved key stopped working): choose a new password
-    open(v, true).catch(e => { $('err').textContent = badKey(e) ? 'Wrong key: that doesn’t open Stash.' : 'You’re offline. Try again when you’re back online.'; });
+    openOrMove(v, true).catch(e => { $('err').textContent = badKey(e) ? 'Wrong key: that doesn’t open Stash.' : 'You’re offline. Try again when you’re back online.'; });
   });
 }
 </script>
